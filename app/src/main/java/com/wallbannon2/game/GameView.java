@@ -1,0 +1,2060 @@
+package com.wallbannon2.game;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Typeface;
+import android.view.MotionEvent;
+import android.view.View;
+import android.os.SystemClock;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import java.util.HashMap;
+import java.util.Random;
+
+/*
+ * WALLBANNON2 — pixel-art horror with 6 biomes, puzzles and level progression.
+ * Logical render target: 480x270. Nearest-neighbour scaling keeps pixels crisp.
+ * All graphics and sounds are generated in code; no external assets required.
+ *
+ * AUDIO LIFECYCLE: every sound lives in GameAudio. Call releaseAudio() from
+ * Activity.onPause() and resumeAudio() from Activity.onResume(). The view also
+ * releases sound itself in onDetachedFromWindow() and on window hide, so the
+ * ambience never keeps playing after the player leaves the game.
+ */
+public class GameView extends View {
+    private static final int VW = 480, VH = 270;
+    private final Bitmap frame = Bitmap.createBitmap(VW, VH, Bitmap.Config.ARGB_8888);
+    private final Canvas g = new Canvas(frame);
+    private final Paint p = new Paint();
+    private final GameAudio audio = new GameAudio();
+
+    // Game states.
+    private static final int ST_INTRO = 0, ST_PLAY = 1, ST_DEAD = 2,
+            ST_LEVEL_DONE = 3, ST_WON = 4;
+    private int state = ST_INTRO;
+    private long stateAt = 0;
+
+    // Progression.
+    private final LevelData[] levels = LevelData.createLevels();
+    private int levelIndex = 0;
+    private LevelData level = levels[0];
+    private float levelTime = 0;
+    private int notes = 0;
+
+    // Player.
+    private float px = 240, py = 178, vx, vy;
+    private float battery = 100;
+    private boolean lamp = true, hiding, bag, running;
+    private boolean hasItem, noteFound, puzzleSolved;
+    private long hideEnd, noticeEnd;
+    private String notice = "";
+
+    // World objects.
+    private Monster monster;
+    private Puzzle puzzle;
+
+    // Multi-touch input: one finger steers, another holds RUN or taps actions.
+    private final HashMap<Integer, float[]> activeTouches = new HashMap<>();
+    private float joyX, joyY;
+    private boolean joystickActive;
+    private int joystickPointer = -1;
+    private boolean runHeld;
+    private boolean up, down, left, right;
+    private int animFrame;
+    private float idleBob;
+    private float noise = 0;
+    private float stepTime;
+    private long nextFootstepAt;
+    private boolean interactionHint = true;
+
+    public GameView(Context c) {
+        super(c);
+        setFocusable(true);
+        p.setAntiAlias(false);
+        p.setFilterBitmap(false);
+        p.setTypeface(Typeface.create("monospace", Typeface.BOLD));
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        startLevel(0);
+    }
+
+    // ------------------------------------------------------------------
+    // Audio lifecycle. Wire these to the Activity as well:
+    //   onPause()  -> releaseAudio()
+    //   onResume() -> resumeAudio()
+    // ------------------------------------------------------------------
+
+    public void releaseAudio() {
+        audio.release();
+    }
+
+    public void resumeAudio() {
+        audio.start(levelIndex);
+    }
+
+    @Override
+    public void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            audio.start(levelIndex);
+        } else {
+            audio.release();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        audio.release();
+        super.onDetachedFromWindow();
+    }
+
+    // ------------------------------------------------------------------
+    // Small helpers
+    // ------------------------------------------------------------------
+
+    private void fill(int color) { p.setColor(color); p.setStyle(Paint.Style.FILL); }
+
+    private void rect(int x, int y, int w, int h, int color) {
+        fill(color);
+        g.drawRect(x, y, x + w, y + h, p);
+    }
+
+    private void line(int x1, int y1, int x2, int y2, int color) {
+        fill(color);
+        p.setStrokeWidth(1);
+        g.drawLine(x1, y1, x2, y2, p);
+    }
+
+    private void dot(int x, int y, int color) { rect(x, y, 1, 1, color); }
+
+    private void text(String s, int x, int y, int size, int color) {
+        fill(color);
+        p.setAntiAlias(true);
+        p.setSubpixelText(true);
+        p.setTextSize(size);
+        g.drawText(s, x, y, p);
+        p.setAntiAlias(false);
+        p.setSubpixelText(false);
+    }
+
+    private void box(int x, int y, int w, int h, int bg, int edge) {
+        rect(x, y, w, h, edge);
+        rect(x + 1, y + 1, w - 2, h - 2, bg);
+        line(x + 2, y + 2, x + w - 3, y + 2, edge);
+    }
+
+    private void say(String s) {
+        notice = s;
+        noticeEnd = SystemClock.uptimeMillis() + 3200;
+    }
+
+    private float clamp(float v, float a, float b) { return Math.max(a, Math.min(b, v)); }
+
+    private float dist(float x1, float y1, float x2, float y2) {
+        float dx = x1 - x2, dy = y1 - y2;
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    private boolean hit(float x, float y, int l, int t, int r, int b) {
+        return x >= l && x <= r && y >= t && y <= b;
+    }
+
+    // ------------------------------------------------------------------
+    // Level / game flow
+    // ------------------------------------------------------------------
+
+    private void startLevel(int index) {
+        levelIndex = index;
+        level = levels[index];
+        px = 240; py = 178; vx = 0; vy = 0;
+        battery = 100; lamp = true;
+        hiding = false; bag = false; running = false;
+        hasItem = false; noteFound = false; puzzleSolved = false;
+        noise = 0; stepTime = 0; idleBob = 0;
+        levelTime = 0;
+        monster = new Monster(level, 7219 + index * 131);
+        puzzle = new Puzzle(level);
+        left = right = up = down = false;
+        activeTouches.clear();
+        joystickPointer = -1;
+        state = ST_INTRO;
+        stateAt = SystemClock.uptimeMillis();
+        audio.start(index);
+        say(level.intro);
+    }
+
+    private void restartLevel() {
+        startLevel(levelIndex);
+    }
+
+    private void restartGame() {
+        notes = 0;
+        startLevel(0);
+    }
+
+    private void completeLevel() {
+        state = ST_LEVEL_DONE;
+        stateAt = SystemClock.uptimeMillis();
+        audio.sting(0.5f);
+        audio.setTension(0);
+    }
+
+    private void nextLevel() {
+        if (levelIndex + 1 < levels.length) {
+            startLevel(levelIndex + 1);
+        } else {
+            state = ST_WON;
+            stateAt = SystemClock.uptimeMillis();
+            audio.sting(0.6f);
+        }
+    }
+
+    private void onPuzzleSolved() {
+        puzzleSolved = true;
+        audio.sting(0.4f);
+        say("МЕХАНИЗМ РАЗБЛОКИРОВАН. " +
+                (hasItem ? "ДВЕРЬ ОТКРЫТА — ИДИ К ВЫХОДУ!" : "ТЕПЕРЬ НАЙДИ " + level.itemName));
+    }
+
+    private void die() {
+        state = ST_DEAD;
+        stateAt = SystemClock.uptimeMillis();
+        audio.sting(0.9f);
+        audio.setTension(0);
+    }
+
+    // ------------------------------------------------------------------
+    // Main loop
+    // ------------------------------------------------------------------
+
+    private long lastFrame = 0;
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        long now = SystemClock.uptimeMillis();
+        update(now);
+        drawScene(now);
+        float scale = Math.min(getWidth() / (float) VW, getHeight() / (float) VH);
+        float ox = (getWidth() - VW * scale) * 0.5f;
+        float oy = (getHeight() - VH * scale) * 0.5f;
+        canvas.drawColor(Color.BLACK);
+        Paint screen = new Paint();
+        screen.setFilterBitmap(false);
+        canvas.drawBitmap(frame, null, new RectF(ox, oy, ox + VW * scale, oy + VH * scale), screen);
+        postInvalidateDelayed(16);
+    }
+
+    private void update(long now) {
+        if (lastFrame == 0) lastFrame = now;
+        float dt = Math.min(0.045f, (now - lastFrame) / 1000f);
+        lastFrame = now;
+
+        if (state == ST_PLAY) {
+            levelTime += dt;
+            updatePlay(dt, now);
+        }
+        if (puzzle != null) puzzle.tick(now);
+    }
+
+    private void updatePlay(float dt, long now) {
+        if (hiding && now > hideEnd) {
+            hiding = false;
+            say("ТЫ ВЫЛЕЗ ИЗ УКРЫТИЯ");
+        }
+
+        float dx = (right ? 1 : 0) - (left ? 1 : 0);
+        float dy = (down ? 1 : 0) - (up ? 1 : 0);
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len > 0 && !hiding && !bag && puzzle != null && !puzzle.active) {
+            dx /= len; dy /= len;
+            float speed = running ? 100 : 66;
+            vx = dx * speed; vy = dy * speed;
+            px += dx * speed * dt;
+            py += dy * speed * dt;
+            stepTime += dt * (running ? 13 : 7);
+            noise = running ? 1 : 0.25f;
+            long stepGap = running ? 285 : 465;
+            if (now >= nextFootstepAt) {
+                if (!bag && !hiding) audio.footstep(running);
+                nextFootstepAt = now + stepGap;
+            }
+        } else {
+            vx = 0; vy = 0;
+            noise = Math.max(0, noise - dt * 2.2f);
+        }
+        px = clamp(px, 26, 454);
+        py = clamp(py, 66, 207);
+
+        if (lamp && battery > 0) battery -= dt * 1.25f;
+        if (battery <= 0) {
+            battery = 0;
+            if (lamp) say("БАТАРЕЯ ФОНАРЯ СЕЛА");
+            lamp = false;
+        }
+        idleBob += dt * (len > 0 ? 10f : 2.4f);
+        animFrame = (int) (stepTime * 2) % 4;
+
+        boolean lit = lamp && battery > 0 && !hiding
+                && monster.distanceTo(px, py) < 172;
+        boolean caught = monster.update(dt, now, px, py, noise, lit, hiding || bag
+                || (puzzle != null && puzzle.active));
+        if (caught) {
+            die();
+            return;
+        }
+
+        float md = monster.distanceTo(px, py);
+        if (md < 140 && !hiding) {
+            audio.heartbeat(1f - md / 140f, now);
+        }
+        audio.setTension(monster.alert ? 1f : 0f);
+    }
+
+    // ------------------------------------------------------------------
+    // Interaction
+    // ------------------------------------------------------------------
+
+    private void interact() {
+        long now = SystemClock.uptimeMillis();
+        if (!hasItem && dist(px, py, level.itemPos[0], level.itemPos[1]) < 30) {
+            hasItem = true;
+            audio.sting(0.25f);
+            say("ТЫ ВЗЯЛ: " + level.itemName);
+            return;
+        }
+        if (!noteFound && dist(px, py, level.notePos[0], level.notePos[1]) < 32) {
+            noteFound = true;
+            notes++;
+            if (puzzle.isCode()) {
+                say("ЗАПИСКА: КОД " + level.code);
+            } else {
+                say("ЗАПИСКА: " + level.puzzleHint);
+            }
+            return;
+        }
+        if (dist(px, py, level.terminalPos[0], level.terminalPos[1]) < 36) {
+            puzzle.open(now);
+            say("МЕХАНИЗМ: " + level.puzzleHint);
+            return;
+        }
+        if (dist(px, py, level.lockerPos[0] + 20, level.lockerPos[1] + 30) < 38) {
+            hiding = true;
+            hideEnd = now + 9000;
+            say("ТЫ СПРЯТАЛСЯ В ШКАФУ");
+            return;
+        }
+        if (dist(px, py, 256, 66) < 44) {
+            if (!hasItem) {
+                say("ДВЕРЬ ЗАПЕРТА. НУЖЕН: " + level.itemName);
+            } else if (!puzzleSolved) {
+                say("ДВЕРЬ ЗАПЕРТА. РАЗБЛОКИРУЙ МЕХАНИЗМ.");
+            } else {
+                completeLevel();
+            }
+            return;
+        }
+        say("ЗДЕСЬ НЕТ НИЧЕГО ПОЛЕЗНОГО");
+    }
+
+    private String contextHint() {
+        if (!hasItem && dist(px, py, level.itemPos[0], level.itemPos[1]) < 30) {
+            return "ДЕЙСТВИЕ: ВЗЯТЬ " + level.itemName;
+        }
+        if (!noteFound && dist(px, py, level.notePos[0], level.notePos[1]) < 32) {
+            return "ДЕЙСТВИЕ: ПРОЧИТАТЬ ЗАПИСКУ";
+        }
+        if (dist(px, py, level.terminalPos[0], level.terminalPos[1]) < 36) {
+            return puzzleSolved ? "МЕХАНИЗМ РАЗБЛОКИРОВАН" : "ДЕЙСТВИЕ: МЕХАНИЗМ";
+        }
+        if (dist(px, py, 256, 66) < 44) {
+            return hasItem && puzzleSolved ? "ДЕЙСТВИЕ: ВЫХОД" : "ВЫХОД ЗАПЕРТ";
+        }
+        if (dist(px, py, level.lockerPos[0] + 20, level.lockerPos[1] + 30) < 38) {
+            return "ДЕЙСТВИЕ: СПРЯТАТЬСЯ";
+        }
+        return "ПРЕДМЕТЫ: ПОДОЙДИ БЛИЖЕ -> ДЕЙСТВИЕ";
+    }
+
+    // ------------------------------------------------------------------
+    // Scene rendering
+    // ------------------------------------------------------------------
+
+    private void drawScene(long now) {
+        g.drawColor(0xff101613);
+        drawFloor();
+        drawWalls();
+        drawDecor();
+        drawProps(now);
+        drawParticles(now);
+        drawMonster(now);
+        drawBanana();
+        drawAmbientFx(now);
+        drawDarkness();
+        drawHUD(now);
+        if (bag) drawInventory();
+        if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
+        drawOverlays(now);
+    }
+
+    private void drawFloor() {
+        for (int y = 62; y < 254; y += 12) {
+            for (int x = 20; x < 462; x += 12) {
+                int tx = x / 12, ty = y / 12;
+                rect(x, y, 11, 11, level.floorColor(tx, ty));
+                rect(x + 1, y + 1, 2, 1, level.wallColor(3));
+                if (((tx + ty) % 5) == 0) {
+                    dot(x + 8, y + 3, level.wallColor(2));
+                    dot(x + 7, y + 4, level.wallColor(2));
+                }
+                if ((x * 3 + y * 7) % 19 == 0) rect(x + 4, y + 8, 2, 1, level.wallColor(1));
+            }
+        }
+        for (int i = 0; i < 85; i++) {
+            int x = (i * 73 + 19) % 455, y = 65 + (i * 47) % 185;
+            rect(x, y, 1 + (i % 3), 1, i % 2 == 0 ? level.wallColor(2) : level.wallColor(3));
+        }
+        for (int i = 0; i < 14; i++) {
+            int x = 30 + i * 29, y = 90 + (i * 37) % 135;
+            line(x, y, x + 3, y + 2, level.wallColor(2));
+            line(x + 3, y + 2, x + 5, y + 1, level.wallColor(2));
+        }
+        // Puddles / stains tinted by the biome accent.
+        for (int i = 0; i < 5; i++) {
+            int x = 40 + i * 87, y = 235 - (i % 3) * 31;
+            rect(x, y, 17, 3, level.wallColor(2));
+            rect(x + 3, y - 1, 10, 1, level.wallColor(1));
+            rect(x + 5, y, 3, 1, level.accent);
+        }
+    }
+
+    private void drawWalls() {
+        rect(0, 0, 480, 58, level.wallColor(2));
+        rect(0, 58, 18, 212, level.wallColor(2));
+        rect(462, 58, 18, 212, level.wallColor(2));
+        rect(0, 254, 480, 16, level.wallColor(2));
+        for (int x = 0; x < 480; x += 16) {
+            rect(x, 5, 15, 3, level.wallColor(0));
+            rect(x + 2, 50, 12, 2, level.wallColor(3));
+        }
+        for (int y = 64; y < 252; y += 18) {
+            rect(4, y, 10, 1, level.wallColor(1));
+            rect(466, y, 10, 1, level.wallColor(1));
+        }
+        // Inner wall segments (same geometry in every biome).
+        rect(126, 58, 7, 70, level.wallColor(3));
+        rect(126, 58, 3, 70, level.wallColor(1));
+        rect(126, 124, 91, 7, level.wallColor(0));
+        rect(316, 58, 7, 78, level.wallColor(0));
+        rect(316, 132, 91, 7, level.wallColor(0));
+        rect(217, 190, 7, 64, level.wallColor(0));
+        rect(217, 190, 83, 7, level.wallColor(0));
+        rect(400, 170, 7, 84, level.wallColor(0));
+        // Chipped plaster.
+        rect(134, 63, 3, 8, level.wallColor(1));
+        rect(134, 83, 2, 5, level.wallColor(2));
+        rect(323, 65, 3, 10, level.wallColor(1));
+        rect(224, 197, 3, 8, level.wallColor(1));
+        drawDoor();
+        // Pipes along the walls.
+        rect(25, 65, 4, 150, level.wallColor(0));
+        rect(26, 65, 2, 150, level.wallColor(3));
+        rect(29, 88, 15, 3, level.wallColor(2));
+        rect(430, 65, 4, 90, level.wallColor(0));
+        rect(420, 150, 14, 3, level.wallColor(2));
+        for (int i = 0; i < 9; i++) {
+            dot(23 + i * 50, 55, level.accent);
+            dot(23 + i * 50, 257, level.accent);
+        }
+    }
+
+    private void drawDoor() {
+        boolean open = hasItem && puzzleSolved;
+        rect(226, 58, 60, 5, level.wallColor(3));
+        rect(229, 62, 54, 3, 0xff242b27);
+        rect(230, 65, 52, 3, open ? 0xff477a54 : 0xff713d35);
+        for (int x = 230; x < 282; x += 8) {
+            rect(x, 66, 4, 2, open ? 0xff9fe0a8 : level.accent);
+        }
+        rect(206, 35, 100, 10, 0xff18241d);
+        rect(208, 37, 96, 6, open ? 0xff42684b : 0xff5a4a3a);
+        text(open ? "EXIT OPEN" : "EXIT LOCKED", 218, 44, 6,
+                open ? 0xffc5e7b4 : 0xffe0c9a0);
+    }
+
+    /** Biome-specific decorative props. */
+    private void drawDecor() {
+        switch (level.propKind) {
+            case 0:
+                drawDesk(55, 88);
+                drawCabinet(345, 75);
+                drawGeneratorDecor(48, 194);
+                break;
+            case 1:
+                drawBoiler(60, 150);
+                drawPipeRun(120, 70, 360, 70);
+                drawValveWheel(410, 200);
+                break;
+            case 2:
+                drawShelfRow(40, 90);
+                drawShelfRow(40, 130);
+                drawShelfRow(300, 90);
+                drawShelfRow(300, 130);
+                break;
+            case 3:
+                drawTank(70, 150, now0());
+                drawTank(140, 150, now0());
+                drawTank(330, 150, now0());
+                break;
+            case 4:
+                drawFurnace(60, 160);
+                drawCrates(380, 190);
+                drawPipeRun(120, 70, 360, 70);
+                break;
+            default:
+                drawGeneratorDecor(60, 180);
+                drawCrates(370, 190);
+                drawPipeRun(120, 70, 360, 70);
+                break;
+        }
+    }
+
+    // Particle animation uses the frame clock; kept separate for clarity.
+    private long now0() {
+        return SystemClock.uptimeMillis();
+    }
+
+    private void drawDesk(int x, int y) {
+        rect(x, y + 7, 54, 24, 0xff211e19);
+        rect(x + 3, y + 3, 48, 22, level.wallColor(0));
+        rect(x + 5, y + 5, 44, 17, level.wallColor(1));
+        rect(x + 8, y + 7, 15, 2, level.accent);
+        rect(x + 5, y + 25, 5, 14, level.wallColor(2));
+        rect(x + 45, y + 25, 5, 14, level.wallColor(2));
+        rect(x + 19, y + 12, 14, 5, 0xff343b35);
+        rect(x + 21, y + 13, 9, 1, 0xffd3c8a2);
+    }
+
+    private void drawCabinet(int x, int y) {
+        rect(x, y, 43, 39, 0xff1b211e);
+        rect(x + 2, y + 2, 39, 35, level.wallColor(0));
+        rect(x + 5, y + 5, 15, 29, level.wallColor(2));
+        rect(x + 22, y + 5, 15, 29, level.wallColor(1));
+        rect(x + 17, y + 19, 3, 5, level.accent);
+        rect(x + 21, y + 19, 3, 5, level.accent);
+    }
+
+    private void drawGeneratorDecor(int x, int y) {
+        rect(x, y, 54, 47, 0xff171d1b);
+        rect(x + 2, y + 2, 50, 43, level.wallColor(0));
+        rect(x + 5, y + 5, 44, 37, level.wallColor(2));
+        rect(x + 9, y + 9, 25, 18, 0xff151d1a);
+        for (int i = 0; i < 5; i++) rect(x + 12 + i * 4, y + 12, 2, 12, level.wallColor(3));
+        rect(x + 37, y + 8, 8, 8, puzzleSolved ? 0xff69c77b : 0xffa73530);
+        rect(x + 8, y + 32, 36, 3, 0xff111916);
+        text("GEN", x + 16, y + 40, 5, 0xffd5d0ae);
+    }
+
+    private void drawBoiler(int x, int y) {
+        rect(x, y, 46, 60, 0xff1a1512);
+        rect(x + 2, y + 2, 42, 56, level.wallColor(0));
+        rect(x + 6, y + 6, 34, 30, level.wallColor(2));
+        rect(x + 10, y + 10, 26, 22, 0xff241c16);
+        rect(x + 12, y + 44, 22, 4, level.accent);
+        for (int i = 0; i < 4; i++) dot(x + 8 + i * 10, y + 54, level.wallColor(3));
+    }
+
+    private void drawPipeRun(int x1, int y1, int x2, int y2) {
+        line(x1, y1, x2, y2, level.wallColor(0));
+        line(x1, y1 + 1, x2, y2 + 1, level.wallColor(3));
+        for (int x = x1; x < x2; x += 40) {
+            rect(x, y1 - 2, 4, 6, level.wallColor(1));
+            dot(x + 1, y1 - 1, level.accent);
+        }
+    }
+
+    private void drawValveWheel(int x, int y) {
+        fill(level.wallColor(1));
+        g.drawCircle(x, y, 12, p);
+        fill(0xff171d1a);
+        g.drawCircle(x, y, 8, p);
+        line(x - 12, y, x + 12, y, level.accent);
+        line(x, y - 12, x, y + 12, level.accent);
+    }
+
+    private void drawShelfRow(int x, int y) {
+        rect(x, y, 110, 4, level.wallColor(0));
+        rect(x, y + 24, 110, 4, level.wallColor(0));
+        for (int i = 0; i < 9; i++) {
+            int bx = x + 4 + i * 12;
+            int bh = 8 + (i * 7) % 12;
+            rect(bx, y + 24 - bh, 9, bh, (i % 3 == 0) ? level.accent : level.wallColor(1));
+            rect(bx + 1, y + 24 - bh + 1, 7, 2, level.wallColor(3));
+        }
+    }
+
+    private void drawTank(int x, int y, long now) {
+        rect(x, y, 30, 54, 0xff101815);
+        rect(x + 2, y + 2, 26, 50, level.wallColor(0));
+        rect(x + 5, y + 6, 20, 42, 0xff0d1a14);
+        int glow = (now / 300) % 2 == 0 ? level.accent : level.wallColor(3);
+        rect(x + 7, y + 30, 16, 16, glow);
+        rect(x + 9, y + 12, 4, 14, level.wallColor(3));
+        dot(x + 18, y + 20 + (int) (Math.sin(now / 400.0) * 4), 0xffd8ffe8);
+        rect(x, y + 54, 30, 4, level.wallColor(1));
+    }
+
+    private void drawFurnace(int x, int y) {
+        rect(x, y, 50, 56, 0xff160f0c);
+        rect(x + 2, y + 2, 46, 52, level.wallColor(0));
+        rect(x + 8, y + 20, 34, 26, 0xff1c0f08);
+        rect(x + 10, y + 30, 30, 14, 0xff7a2f14);
+        rect(x + 14, y + 34, 22, 8, level.accent);
+        rect(x + 8, y + 8, 34, 6, level.wallColor(2));
+    }
+
+    private void drawCrates(int x, int y) {
+        rect(x, y, 24, 20, level.wallColor(0));
+        rect(x + 2, y + 2, 20, 16, level.wallColor(1));
+        line(x + 2, y + 2, x + 22, y + 18, level.wallColor(2));
+        rect(x + 26, y + 6, 20, 16, level.wallColor(0));
+        rect(x + 28, y + 8, 16, 12, level.wallColor(1));
+        dot(x + 4, y + 4, level.accent);
+    }
+
+    private void drawProps(long now) {
+        // Hiding locker.
+        int lx = level.lockerPos[0], ly = level.lockerPos[1];
+        rect(lx, ly, 42, 63, 0xff171e1d);
+        rect(lx + 2, ly + 2, 38, 59, level.wallColor(1));
+        rect(lx + 5, ly + 5, 32, 52, level.wallColor(2));
+        rect(lx + 7, ly + 7, 28, 48, level.wallColor(0));
+        for (int yy = 14; yy < 45; yy += 5) rect(lx + 13, ly + yy, 16, 2, level.wallColor(3));
+        rect(lx + 32, ly + 28, 3, 7, level.accent);
+
+        // Puzzle terminal.
+        int tx = level.terminalPos[0], ty = level.terminalPos[1];
+        rect(tx, ty, 25, 34, 0xff171d19);
+        rect(tx + 2, ty + 2, 21, 30, level.wallColor(1));
+        rect(tx + 4, ty + 4, 17, 26, 0xff242e28);
+        rect(tx + 7, ty + 7, 11, 8, 0xff101714);
+        for (int i = 0; i < 3; i++) rect(tx + 8 + i * 3, ty + 9, 1, 4, level.wallColor(3));
+        rect(tx + 7, ty + 18, 11, 2, 0xff6a3a31);
+        int led = puzzleSolved ? 0xff69c77b : ((now / 400) % 2 == 0 ? 0xffb74b3c : 0xff57352e);
+        rect(tx + 15, ty + 23, 4, 4, led);
+
+        // Collectible item with a gentle glow.
+        if (!hasItem) {
+            int ix = level.itemPos[0], iy = level.itemPos[1];
+            int pulse = (now / 300) % 2 == 0 ? level.accent : level.wallColor(3);
+            rect(ix, iy, 7, 7, pulse);
+            rect(ix + 2, iy + 2, 3, 3, 0xff30352c);
+            dot(ix + 1, iy + 1, 0xfffff0c0);
+            if ((now / 500) % 2 == 0) dot(ix + 9, iy - 3, level.accent);
+        }
+        if (!noteFound) {
+            int nx = level.notePos[0], ny = level.notePos[1];
+            rect(nx, ny, 12, 9, 0xffc8bea0);
+            rect(nx + 2, ny + 2, 8, 1, 0xff756e5b);
+            rect(nx + 2, ny + 4, 7, 1, 0xff756e5b);
+            rect(nx + 2, ny + 6, 5, 1, 0xff756e5b);
+        }
+        // Flickering ceiling lamps.
+        boolean flicker = ((now / 170) % 11) != 0;
+        rect(72, 24, 35, 5, level.wallColor(2));
+        rect(75, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
+        rect(365, 24, 35, 5, level.wallColor(2));
+        rect(368, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
+    }
+
+    /** Ambient particles unique to each biome. */
+    private void drawParticles(long now) {
+        switch (level.particleKind) {
+            case 1: // steam
+                for (int i = 0; i < 6; i++) {
+                    int x = 60 + i * 70;
+                    int rise = (int) ((now / 70 + i * 13) % 30);
+                    int alpha = 26 + (int) (Math.sin(now / 350.0 + i) * 10 + 10);
+                    rect(x + rise / 4, 200 - rise, 3, 4, (alpha << 24) | 0xffc0b8a8);
+                    dot(x + 4 + rise / 3, 206 - rise, (alpha << 24) | 0xffc0b8a8);
+                }
+                break;
+            case 2: // drips
+                for (int i = 0; i < 10; i++) {
+                    int x = 32 + (i * 37) % 410;
+                    int y = 60 + (int) ((now / 40 + i * 17) % 150);
+                    rect(x, y, 1, 3, 0xff52665b);
+                    dot(x, y + 3, 0xff82907a);
+                }
+                break;
+            case 3: // spores
+                for (int i = 0; i < 14; i++) {
+                    int x = 30 + (int) ((i * 31 + now / 120 * (i % 2 + 1)) % 420);
+                    int y = 70 + (int) ((i * 17 + now / 200) % 130);
+                    if ((now / 300 + i) % 3 == 0) {
+                        dot(x, y, level.accent);
+                        dot(x + 1, y, level.wallColor(3));
+                    }
+                }
+                break;
+            case 4: // embers
+                for (int i = 0; i < 12; i++) {
+                    int x = 40 + (i * 53) % 400;
+                    int y = 240 - (int) ((now / 50 + i * 23) % 170);
+                    if ((now / 200 + i) % 2 == 0) {
+                        dot(x, y, level.accent);
+                        dot(x, y + 1, 0xff7a2f14);
+                    }
+                }
+                break;
+            case 5: // ash
+                for (int i = 0; i < 16; i++) {
+                    int x = 30 + (int) ((i * 41 + now / 300 * (i % 2 + 1)) % 420);
+                    int y = 60 + (int) ((now / 90 + i * 19) % 180);
+                    dot(x, y, 0xff8a8a96);
+                }
+                break;
+            default: // dust
+                for (int i = 0; i < 15; i++) {
+                    int x = 30 + (int) ((i * 31 + now / 160 * (i % 2 + 1)) % 420);
+                    int y = 70 + (i * 17) % 130;
+                    if ((now / 220 + i * 3) % 7 == 0) dot(x, y, 0xffa4a58a);
+                }
+                break;
+        }
+    }
+
+    private void drawMonster(long now) {
+        int x = Math.round(monster.x), y = Math.round(monster.y);
+        int pulse = (int) (Math.sin(monster.pulse) * 2);
+        int sway = (int) (Math.sin(monster.pulse * 0.7f) * 2);
+        int breath = (int) (Math.sin(monster.breath) * 1.5f);
+        rect(x - 16, y + 10, 33, 5, 0x99000000);
+
+        switch (monster.getKind() % 3) {
+            case 0: {
+                // THE STALKER — tall crooked humanoid with a split jaw.
+                rect(x - 8, y - 18 + breath, 17, 25, 0xff101513);
+                rect(x - 11, y - 15, 5, 18, 0xff171e1a);
+                rect(x + 7, y - 14, 6, 17, 0xff171e1a);
+                rect(x - 6, y - 25, 13, 10, 0xff090d0b);
+                rect(x - 4, y - 29, 9, 6, 0xff242b26);
+                rect(x - 15 + sway, y - 12, 6, 17, 0xff1a211d);
+                rect(x + 9 - sway, y - 10, 6, 18, 0xff151c18);
+                rect(x - 17 + sway, y + 3, 4, 8, 0xff4b5144);
+                rect(x + 11 - sway, y + 5, 4, 7, 0xff555a48);
+                rect(x - 12, y + 6, 5, 7, 0xff111714);
+                rect(x + 7, y + 6, 5, 7, 0xff111714);
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 5, y - 7 + i * 3, 11, 1, 0xff566052);
+                    rect(x - 4, y - 6 + i * 3, 2, 1, 0xff242d28);
+                }
+                rect(x - 6, y - 23, 13, 8, 0xff050807);
+                rect(x - 5, y - 20 + pulse, 3, 2, 0xffff3c32);
+                rect(x + 3, y - 20 - pulse, 3, 2, 0xffff3c32);
+                dot(x - 5, y - 20, 0xffffb59b);
+                dot(x + 3, y - 20, 0xffffb59b);
+                rect(x - 3, y - 14, 7, 3, 0xff8c3328);
+                rect(x - 2, y - 13, 2, 2, 0xffd6b89b);
+                rect(x + 2, y - 13, 2, 2, 0xffd6b89b);
+                line(x - 11, y + 1, x - 19, y + 14, 0xff090d0b);
+                line(x + 11, y + 1, x + 18, y + 14, 0xff090d0b);
+                break;
+            }
+            case 1: {
+                // THE CRAWLER — low pale creature with many jointed limbs.
+                rect(x - 14, y - 8 + breath, 29, 14, 0xffb0aa8a);
+                rect(x - 11, y - 11, 22, 5, 0xffd0c7a2);
+                rect(x - 7, y - 14, 15, 7, 0xffc4b998);
+                rect(x - 4, y - 17, 9, 6, 0xff8d8975);
+                rect(x - 2, y - 16, 3, 2, 0xff090b0a);
+                rect(x + 3, y - 16, 3, 2, 0xff090b0a);
+                rect(x - 2, y - 15, 2, 1, 0xffff4034);
+                rect(x + 3, y - 15, 2, 1, 0xffff4034);
+                for (int i = 0; i < 3; i++) {
+                    int yy = y - 5 + i * 4;
+                    line(x - 10, yy, x - 17, yy + 5, 0xff8c8b76);
+                    line(x - 17, yy + 5, x - 21, yy + 10, 0xffc1b99b);
+                    line(x + 10, yy, x + 17, yy + 5, 0xff8c8b76);
+                    line(x + 17, yy + 5, x + 21, yy + 10, 0xffc1b99b);
+                }
+                rect(x - 5, y - 4, 11, 2, 0xff6e3b34);
+                rect(x - 3, y - 2, 7, 2, 0xff171b18);
+                dot(x - 8, y - 5, 0xff777968);
+                dot(x + 6, y - 4, 0xff777968);
+                line(x - 13, y + 4, x - 19, y + 13, 0xffddd0a9);
+                line(x + 13, y + 4, x + 19, y + 13, 0xffddd0a9);
+                break;
+            }
+            default: {
+                // THE WATCHER — floating hooded shape with many eyes.
+                rect(x - 11, y - 15 + breath, 23, 22, 0xff101716);
+                rect(x - 8, y - 21, 17, 10, 0xff202a26);
+                rect(x - 5, y - 26, 11, 8, 0xff080c0b);
+                rect(x - 3, y - 23, 7, 3, 0xff343d35);
+                rect(x - 7, y - 14, 15, 10, 0xff060908);
+                for (int i = 0; i < 3; i++) {
+                    int ex = x - 5 + i * 5;
+                    rect(ex, y - 12 + (i == 1 ? 2 : 0), 3, 3, 0xffff4438);
+                    dot(ex, y - 12 + (i == 1 ? 2 : 0), 0xffffc2a0);
+                }
+                rect(x - 5, y - 2, 11, 5, 0xff5b2824);
+                rect(x - 3, y + 1, 7, 2, 0xffc4b99a);
+                rect(x - 13, y - 7, 4, 16, 0xff202824);
+                rect(x + 10, y - 8, 4, 17, 0xff202824);
+                line(x - 10, y + 5, x - 17, y + 17, 0xff090e0c);
+                line(x - 4, y + 6, x - 8, y + 20, 0xff171f1b);
+                line(x + 5, y + 6, x + 9, y + 20, 0xff171f1b);
+                line(x + 11, y + 5, x + 18, y + 16, 0xff090e0c);
+                rect(x - 7, y + 6, 14, 2, 0xff3c453b);
+                break;
+            }
+        }
+        if ((now / 180) % 2 == 0) {
+            dot(x - 12, y - 4, 0xff8a332b);
+            dot(x + 12, y - 3, 0xff8a332b);
+        }
+    }
+
+    /** The player: a little banana in a backpack. Hand-drawn pixel by pixel. */
+    private void drawBanana() {
+        int x = Math.round(px);
+        int y = Math.round(py + (float) Math.sin(idleBob) * 1.2f);
+        int walk = (int) (Math.sin(stepTime * 1.8f) * 2);
+        rect(x - 10, y + 11, 21, 4, 0x99000000);
+        if (Math.abs(vx) + Math.abs(vy) > 0.1f && (animFrame % 2 == 0)) {
+            dot(x - 13, y + 12, 0xff777866);
+            dot(x + 12, y + 13, 0xff5d6657);
+        }
+        rect(x - 7, y + 7 + walk, 5, 5, 0xff33271f);
+        rect(x + 3, y + 7 - walk, 5, 5, 0xff33271f);
+        rect(x - 8, y + 10 + walk, 5, 1, 0xff9c7440);
+        rect(x + 2, y + 10 - walk, 5, 1, 0xff9c7440);
+
+        rect(x - 4, y - 23, 10, 4, 0xff83501b);
+        rect(x - 7, y - 20, 14, 4, 0xffbd7c20);
+        rect(x - 10, y - 16, 18, 6, 0xffe6a91f);
+        rect(x - 12, y - 10, 21, 8, 0xffffc928);
+        rect(x - 12, y - 2, 20, 8, 0xffffd83b);
+        rect(x - 10, y + 6, 16, 6, 0xffeab12a);
+        rect(x - 7, y + 11, 10, 3, 0xffb87922);
+
+        rect(x - 7, y - 19, 4, 3, 0xffffe36a);
+        rect(x - 10, y - 14, 3, 5, 0xffffe66b);
+        rect(x - 11, y - 7, 2, 8, 0xffffe46a);
+        rect(x - 9, y + 1, 2, 5, 0xffffe36a);
+        rect(x - 6, y + 7, 3, 3, 0xffffd75a);
+        rect(x + 6, y - 14, 2, 12, 0xffa9651c);
+        rect(x + 7, y - 3, 2, 9, 0xffbd781d);
+        rect(x + 4, y + 7, 3, 3, 0xffc78621);
+        rect(x - 2, y - 22, 5, 2, 0xffffdf68);
+
+        rect(x - 1, y - 28, 5, 6, 0xff536d31);
+        rect(x + 1, y - 30, 4, 3, 0xff789544);
+        rect(x - 4, y - 27, 4, 2, 0xff91a64b);
+        rect(x + 8, y + 8, 5, 2, 0xff815019);
+        rect(x + 11, y + 6, 3, 2, 0xff9d641d);
+
+        rect(x - 15, y - 6, 4, 7, 0xffe8ad25);
+        rect(x - 17, y, 4, 3, 0xffd79b24);
+        rect(x + 8, y - 7, 5, 7, 0xffffcf35);
+        rect(x + 12, y - 2, 4, 3, 0xffd99c26);
+        rect(x + 7, y - 2, 3, 9, 0xff59483a);
+        rect(x + 8, y, 2, 5, 0xffb18a50);
+        rect(x + 5, y + 4, 4, 4, 0xff4a4133);
+
+        rect(x - 7, y - 11, 5, 5, 0xff211b17);
+        rect(x + 1, y - 11, 5, 5, 0xff211b17);
+        rect(x - 6, y - 10, 2, 2, 0xffffffff);
+        rect(x + 2, y - 10, 2, 2, 0xffffffff);
+        dot(x - 3, y - 7, 0xff6b4324);
+        dot(x + 4, y - 7, 0xff6b4324);
+        rect(x - 7, y - 14, 5, 2, 0xff8e541d);
+        rect(x + 1, y - 14, 5, 2, 0xff8e541d);
+        rect(x - 3, y - 2, 6, 2, 0xff71301e);
+        dot(x - 2, y - 1, 0xffff9b62);
+        dot(x - 7, y + 3, 0xff9c621f);
+        dot(x - 4, y + 5, 0xffa56b20);
+        dot(x + 3, y + 2, 0xffa56b20);
+        if ((animFrame & 1) == 0) dot(x - 8, y - 15, 0xfffff2a1);
+    }
+
+    private void drawAmbientFx(long now) {
+        if (monster.alert && state == ST_PLAY) {
+            text("!", (int) monster.x - 2, (int) monster.y - 33, 10, 0xffff5948);
+        }
+        if (noise > 0.65f && !hiding) {
+            int radius = 8 + (int) ((now / 70) % 5);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1);
+            p.setColor(0x557f9a78);
+            g.drawCircle(px, py, radius, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        for (int i = 0; i < 5; i++) {
+            int x = (int) monster.x - ((i * 7) % 19) - 5;
+            int y = (int) monster.y + 10 + (i % 2) * 3;
+            rect(x, y, 3, 2, 0xff242b25);
+            dot(x + 1, y, 0xff5a5140);
+        }
+        if (hiding) text("ТЫ В УКРЫТИИ — НЕ ШУМИ", 150, 56, 8, 0xffa9d9a1);
+        else if (monster.alert && state == ST_PLAY) {
+            text("ОПАСНОСТЬ: ОН ЗНАЕТ, ГДЕ ТЫ", 132, 55, 7, 0xffff8a75);
+        }
+    }
+
+    private void drawDarkness() {
+        int layer = g.saveLayer(18, 58, 480, 254, null);
+        fill((level.darkness << 24) | 0x000000);
+        g.drawRect(18, 58, 480, 254, p);
+
+        if (lamp && battery > 0 && !hiding) {
+            float dx = right ? 1 : left ? -1 : 0;
+            float dy = down ? 1 : up ? -1 : 0;
+            if (dx == 0 && dy == 0) { dx = 0.45f; dy = 0.15f; }
+            float length = (float) Math.sqrt(dx * dx + dy * dy);
+            dx /= length; dy /= length;
+            float cx = px + dx * 22, cy = py + dy * 18;
+
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            p.setColor(Color.WHITE);
+            g.drawCircle(px, py, 29, p);
+            g.drawCircle(cx + dx * 12, cy + dy * 12, 48, p);
+            g.drawCircle(cx + dx * 31, cy + dy * 31, 39, p);
+            g.drawCircle(cx + dx * 53, cy + dy * 53, 27, p);
+            g.drawCircle(cx + dx * 69, cy + dy * 69, 15, p);
+            p.setXfermode(null);
+        } else if (!hiding) {
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            p.setColor(Color.WHITE);
+            g.drawCircle(px, py, 19, p);
+            p.setXfermode(null);
+        }
+        g.restoreToCount(layer);
+
+        rect(18, 58, 462, 2, 0x55000000);
+        rect(18, 252, 462, 2, 0x66000000);
+        rect(18, 58, 2, 196, 0x66000000);
+        rect(478, 58, 2, 196, 0x66000000);
+    }
+
+    // ------------------------------------------------------------------
+    // HUD, inventory, puzzle panels and state overlays
+    // ------------------------------------------------------------------
+
+    private void drawHUD(long now) {
+        rect(0, 0, 480, 20, 0xff090e0c);
+        rect(0, 19, 480, 1, level.wallColor(3));
+        text("WALLBANNON2", 7, 14, 9, 0xfff0edcf);
+        text("УР. " + (levelIndex + 1) + " " + level.name, 132, 14, 8,
+                monster.alert ? 0xffff7869 : 0xffc0c7ad);
+        text("БАТАРЕЯ", 374, 8, 6, 0xffe0ddc4);
+        rect(374, 11, 88, 6, 0xff343c35);
+        rect(375, 12, (int) (86 * clamp(battery / 100, 0, 1)), 4,
+                battery > 25 ? 0xffa4c96b : 0xffe05a49);
+
+        text(hasItem ? "ПРЕДМЕТ: " + level.itemName : "ПРЕДМЕТ: НЕ НАЙДЕН", 8, 32, 7,
+                hasItem ? 0xffa9d987 : 0xffffd36a);
+        text(puzzleSolved ? "МЕХАНИЗМ: РАЗБЛОКИРОВАН" : "МЕХАНИЗМ: ЗАПЕРТ", 8, 43, 7,
+                puzzleSolved ? 0xff8bd58b : 0xffdc7967);
+        text("ЗАПИСКИ: " + notes, 374, 32, 7, 0xffc0c7ad);
+
+        rect(0, 211, 480, 59, 0xc908100d);
+        rect(0, 211, 480, 1, level.wallColor(3));
+
+        fill(0x9c070d0b);
+        g.drawCircle(54, 240, 25, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        p.setColor(0xff89947a);
+        g.drawCircle(54, 240, 23, p);
+        p.setStyle(Paint.Style.FILL);
+        line(54, 219, 54, 261, 0xff465348);
+        line(33, 240, 75, 240, 0xff465348);
+        float knobX = joystickActive ? 54 + joyX * 15 : 54;
+        float knobY = joystickActive ? 240 + joyY * 15 : 240;
+        fill(0xff697b60);
+        g.drawCircle(knobX, knobY, 9, p);
+        fill(0xffd0d4ae);
+        g.drawCircle(knobX - 2, knobY - 2, 2, p);
+
+        actionButton(112, 220, 181, 243, "ПРЯТАТЬ", hiding);
+        actionButton(187, 220, 252, 243, "БЕГ", runHeld);
+        actionButton(258, 220, 323, 243, "СВЕТ", lamp);
+        actionButton(329, 220, 394, 243, "СУМКА", bag);
+        actionButton(400, 220, 474, 243, "ДЕЙСТВИЕ", false);
+
+        if (interactionHint && !bag && state == ST_PLAY
+                && (puzzle == null || !puzzle.active) && now >= noticeEnd) {
+            text(contextHint(), 116, 204, 7, 0xffd4d5b7);
+        }
+        if (now < noticeEnd && state == ST_PLAY) {
+            rect(74, 24, 332, 19, 0xec080f0c);
+            rect(74, 24, 332, 1, level.wallColor(3));
+            text(notice, 81, 37, 8, 0xffffedc9);
+        }
+    }
+
+    private void actionButton(int x, int y, int r, int b, String label, boolean active) {
+        rect(x + 1, y + 2, r - x, b - y, 0xff070b09);
+        rect(x, y, r - x, b - y, active ? 0xff66885c : 0xff1a2821);
+        rect(x + 2, y + 2, r - x - 4, b - y - 4, active ? 0xff405c42 : 0xff34483c);
+        line(x + 3, y + 3, r - 4, y + 3, 0xffa0aa86);
+        line(x + 3, b - 4, r - 4, b - 4, 0xff18231d);
+        int size = label.length() > 7 ? 7 : 9;
+        p.setTextSize(size);
+        float width = p.measureText(label);
+        text(label, (int) (x + ((r - x) - width) / 2), y + 16, size, 0xfffff1d5);
+    }
+
+    private void button(int x, int y, int w, int h, String label) {
+        rect(x, y, w - x, h - y, 0xff101916);
+        rect(x + 1, y + 1, w - x - 2, h - y - 2, 0xff39483f);
+        line(x + 2, y + 2, w - 3, y + 2, 0xff78836d);
+        int size = label.length() > 12 ? 7 : 10;
+        text(label, x + 8, y + ((h - y) + size) / 2 - 1, size, 0xffe0dfc5);
+    }
+
+    private void drawInventory() {
+        rect(75, 45, 330, 174, 0xd9000000);
+        rect(82, 49, 316, 166, 0xff78806a);
+        rect(84, 51, 312, 162, 0xff101914);
+        rect(88, 55, 304, 154, 0xff202b24);
+        rect(91, 58, 298, 148, 0xff151e19);
+        text("РЮКЗАК / УРОВЕНЬ " + (levelIndex + 1), 105, 78, 12, 0xfff0e8c9);
+        box(360, 59, 28, 23, 0xff34483b, 0xffaab28e);
+        text("X", 370, 76, 13, 0xfffff0cf);
+        line(101, 86, 379, 86, 0xff7c876c);
+
+        inventorySlot(103, 96, level.itemName, hasItem, "ПРЕДМЕТ УРОВНЯ");
+        inventorySlot(103, 125, "МЕХАНИЗМ", puzzleSolved,
+                puzzle.isCode() ? "КОДОВЫЙ ЗАМОК" : puzzle.isValves() ? "ВЕНТИЛИ" : "ПОСЛЕДОВАТЕЛЬНОСТЬ");
+        inventorySlot(103, 154, "ЗАПИСКИ: " + notes, true, "ПОДСКАЗКИ УРОВНЯ");
+        rect(100, 190, 280, 1, 0xff52604e);
+        text("НАЖМИ X ИЛИ КНОПКУ СУМКА, ЧТОБЫ ЗАКРЫТЬ", 104, 205, 7, 0xffd5d9bd);
+    }
+
+    private void inventorySlot(int x, int y, String name, boolean obtained, String description) {
+        rect(x, y, 274, 24, 0xff0b120e);
+        rect(x + 1, y + 1, 272, 22, 0xff29372d);
+        rect(x + 4, y + 4, 15, 15, obtained ? 0xffa7a66c : 0xff424b40);
+        if (obtained) {
+            rect(x + 8, y + 7, 7, 2, 0xfff1d27c);
+            rect(x + 10, y + 9, 2, 6, 0xfff1d27c);
+        } else text("?", x + 8, y + 16, 10, 0xff9ba18a);
+        text(name, x + 26, y + 11, 8, obtained ? 0xffeee4bd : 0xff8b9584);
+        text(obtained ? "ЕСТЬ" : "НЕТ", x + 230, y + 10, 7,
+                obtained ? 0xffa9d987 : 0xffd47b68);
+        text(description, x + 26, y + 20, 5, 0xffa9b29c);
+    }
+
+    // ---------------- Puzzle panel ----------------
+
+    private void drawPuzzlePanel(long now) {
+        rect(0, 0, 480, 270, 0xb8000000);
+        box(60, 30, 360, 210, 0xff101914, level.wallColor(3));
+        rect(60, 30, 360, 2, level.accent);
+
+        if (puzzle.isCode()) {
+            text("КОДОВЫЙ ЗАМОК", 150, 50, 11, 0xfff0e8c9);
+            text(level.puzzleHint, 82, 64, 6, 0xffa9b29c);
+            for (int i = 0; i < 4; i++) {
+                int cx = 167 + i * 40;
+                smallButton(cx, 76, 26, 16, "+", i);
+                box(cx, 96, 26, 26, 0xff1c2822, level.wallColor(3));
+                text(String.valueOf(puzzle.entry[i]), cx + 9, 115, 14, 0xffffedc9);
+                smallButton(cx, 126, 26, 16, "-", 4 + i);
+            }
+            bigButton(150, 160, 330, 182, "ОТКРЫТЬ", Puzzle.BTN_ENTER);
+        } else if (puzzle.isValves()) {
+            text("ВЕНТИЛИ ДАВЛЕНИЯ", 140, 50, 11, 0xfff0e8c9);
+            text("ЦЕЛЬ: " + puzzle.targetValve(0) + " - " + puzzle.targetValve(1)
+                    + " - " + puzzle.targetValve(2), 170, 68, 8, level.accent);
+            for (int i = 0; i < 3; i++) {
+                int cx = 150 + i * 90;
+                fill(level.wallColor(1));
+                g.drawCircle(cx, 110, 18, p);
+                fill(0xff101914);
+                g.drawCircle(cx, 110, 13, p);
+                text(String.valueOf(puzzle.valves[i]), cx - 4, 116, 12, 0xffffedc9);
+                smallButton(cx - 18, 140, 36, 20, "+", i);
+            }
+            text("КАЖДЫЙ + ЦИКЛИТ ДАВЛЕНИЕ 0-1-2-3", 118, 176, 6, 0xffa9b29c);
+        } else {
+            text("ПОСЛЕДОВАТЕЛЬНОСТЬ", 132, 50, 11, 0xfff0e8c9);
+            text(puzzle.simonStatus(), 140, 68, 8,
+                    puzzle.awaitingInput() ? 0xffa9d987 : 0xffffd36a);
+            int lit = puzzle.litTile();
+            for (int i = 0; i < 4; i++) {
+                int tx = 180 + (i % 2) * 60, ty = 84 + (i / 2) * 44;
+                boolean on = lit == i;
+                rect(tx, ty, 44, 34, on ? level.accent : 0xff1c2822);
+                rect(tx + 2, ty + 2, 40, 30, on ? 0xfffff0c0 : 0xff2c3a32);
+                text(String.valueOf(i + 1), tx + 18, ty + 22, 12,
+                        on ? 0xff101914 : 0xff8b9584);
+            }
+            text("НАЖМИ ПЛИТКИ В ТОМ ЖЕ ПОРЯДКЕ", 118, 176, 6, 0xffa9b29c);
+        }
+
+        bigButton(150, 190, 330, 212, "ЗАКРЫТЬ (X)", Puzzle.BTN_CLOSE);
+        text("ОШИБОК: " + puzzle.mistakes, 200, 228, 7, 0xff8b9584);
+    }
+
+    private void smallButton(int x, int y, int w, int h, String label, int id) {
+        rect(x, y, w, h, 0xff39483f);
+        rect(x + 1, y + 1, w - 2, h - 2, 0xff4c5f52);
+        text(label, x + w / 2 - 3, y + h - 4, 10, 0xfffff1d5);
+    }
+
+    private void bigButton(int l, int t, int r, int b, String label, int id) {
+        rect(l, t, r - l, b - t, 0xff39483f);
+        rect(l + 2, t + 2, r - l - 4, b - t - 4, 0xff4c5f52);
+        text(label, l + 12, t + 15, 9, 0xfffff1d5);
+    }
+
+    /** Maps a tap to a puzzle button id, or -1 when outside every button. */
+    private int puzzleButtonAt(float x, float y) {
+        if (puzzle == null) return -1;
+        if (puzzle.isCode()) {
+            for (int i = 0; i < 4; i++) {
+                int cx = 167 + i * 40;
+                if (hit(x, y, cx, 76, cx + 26, 92)) return i;
+                if (hit(x, y, cx, 126, cx + 26, 142)) return 4 + i;
+            }
+            if (hit(x, y, 150, 160, 330, 182)) return Puzzle.BTN_ENTER;
+        } else if (puzzle.isValves()) {
+            for (int i = 0; i < 3; i++) {
+                int cx = 150 + i * 90;
+                if (hit(x, y, cx - 18, 140, cx + 18, 160)) return i;
+            }
+        } else if (puzzle.isSimon()) {
+            for (int i = 0; i < 4; i++) {
+                int tx = 180 + (i % 2) * 60, ty = 84 + (i / 2) * 44;
+                if (hit(x, y, tx, ty, tx + 44, ty + 34)) return i;
+            }
+        }
+        if (hit(x, y, 150, 190, 330, 212)) return Puzzle.BTN_CLOSE;
+        return -1;
+    }
+
+    // ---------------- State overlays ----------------
+
+    private void drawOverlays(long now) {
+        switch (state) {
+            case ST_INTRO: {
+                rect(0, 0, 480, 270, 0xe0000000);
+                text("УРОВЕНЬ " + (levelIndex + 1), 170, 70, 22, level.accent);
+                text(level.name, 190, 96, 16, 0xfff0edcf);
+                text(level.subtitle, 190, 114, 8, 0xffa9b29c);
+                text(level.intro, 40, 142, 7, 0xffd5d9bd);
+                text("НАЙДИ: " + level.itemName + "  +  РАЗБЛОКИРУЙ МЕХАНИЗМ",
+                        40, 160, 7, 0xffffd36a);
+                text("ЗАПИСКА ПОДСКАЖЕТ: " + level.puzzleHint, 40, 176, 6, 0xffa9b29c);
+                if ((now / 500) % 2 == 0) {
+                    text("НАЖМИ, ЧТОБЫ НАЧАТЬ", 150, 214, 10, 0xfff0edcf);
+                }
+                break;
+            }
+            case ST_DEAD: {
+                rect(0, 0, 480, 270, 0xe9000000);
+                text("ТЕБЯ НАШЛИ", 177, 100, 20, 0xffd94c42);
+                text("УРОВЕНЬ " + (levelIndex + 1) + ": " + level.name,
+                        150, 122, 8, 0xffd7d1b8);
+                text("БАНАН НЕ ПЕРЕЖИЛ ЭТУ НОЧЬ", 142, 138, 7, 0xffd7d1b8);
+                if ((now / 500) % 2 == 0) {
+                    text("НАЖМИ, ЧТОБЫ ПОВТОРИТЬ УРОВЕНЬ", 110, 176, 9, 0xfff0edcf);
+                }
+                break;
+            }
+            case ST_LEVEL_DONE: {
+                rect(0, 0, 480, 270, 0xe0000000);
+                text("УРОВЕНЬ " + (levelIndex + 1) + " ПРОЙДЕН", 110, 92, 18, 0xffa9d987);
+                text(level.name, 200, 116, 12, 0xfff0edcf);
+                int secs = (int) levelTime;
+                text("ВРЕМЯ: " + secs / 60 + ":" + (secs % 60 < 10 ? "0" : "") + secs % 60,
+                        190, 136, 8, 0xffc0c7ad);
+                text("ЗАПИСОК НАЙДЕНО: " + notes, 180, 152, 8, 0xffc0c7ad);
+                if ((now / 500) % 2 == 0) {
+                    text(levelIndex + 1 < levels.length
+                                    ? "НАЖМИ — УРОВЕНЬ " + (levelIndex + 2)
+                                    : "НАЖМИ — ФИНАЛ",
+                            140, 196, 10, 0xffffd36a);
+                }
+                break;
+            }
+            case ST_WON: {
+                rect(0, 0, 480, 270, 0xe8000000);
+                text("ТЫ ВЫБРАЛСЯ ИЗ ЗДАНИЯ!", 96, 92, 17, 0xffa9d987);
+                text("ИГРА ПРОЙДЕНА", 180, 118, 12, 0xfff0edcf);
+                text("ВСЕ " + levels.length + " БИОМА ПРОЙДЕНЫ. ЗАПИСОК: " + notes,
+                        96, 142, 8, 0xffc0c7ad);
+                if ((now / 500) % 2 == 0) {
+                    text("НАЖМИ — ПРОЙТИ ЗАНОВО", 150, 190, 10, 0xffffd36a);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Touch input
+    // ------------------------------------------------------------------
+
+    private float[] mapTouch(float sx, float sy) {
+        float scale = Math.min(getWidth() / (float) VW, getHeight() / (float) VH);
+        float ox = (getWidth() - VW * scale) * 0.5f;
+        float oy = (getHeight() - VH * scale) * 0.5f;
+        return new float[]{(sx - ox) / scale, (sy - oy) / scale};
+    }
+
+    private void tapControl(float x, float y) {
+        long now = SystemClock.uptimeMillis();
+        if (hit(x, y, 112, 220, 181, 243)) {
+            hiding = !hiding;
+            if (hiding) {
+                hideEnd = now + 9000;
+                left = right = up = down = false;
+                say("ТЫ СПРЯТАЛСЯ. НЕ ДВИГАЙСЯ.");
+            } else {
+                say("ТЫ ВЫШЕЛ ИЗ УКРЫТИЯ");
+            }
+            return;
+        }
+        if (hit(x, y, 258, 220, 323, 243)) {
+            if (battery > 0) {
+                lamp = !lamp;
+                say(lamp ? "ФОНАРИК ВКЛЮЧЁН" : "ФОНАРИК ВЫКЛЮЧЕН");
+            } else {
+                say("БАТАРЕЯ РАЗРЯЖЕНА");
+            }
+            return;
+        }
+        if (hit(x, y, 329, 220, 394, 243)) {
+            bag = true;
+            return;
+        }
+        if (hit(x, y, 400, 220, 474, 243)) {
+            interact();
+        }
+    }
+
+    private void updateTouchControls() {
+        left = right = up = down = false;
+        runHeld = false;
+        joystickActive = false;
+        joyX = joyY = 0;
+
+        boolean modal = bag || (puzzle != null && puzzle.active) || state != ST_PLAY;
+        if (modal) {
+            running = false;
+            return;
+        }
+
+        // Keep tracking the same finger even outside the joystick base.
+        if (joystickPointer != -1) {
+            float[] pos = activeTouches.get(joystickPointer);
+            if (pos != null) {
+                float dx = (pos[0] - 54) / 29f;
+                float dy = (pos[1] - 240) / 29f;
+                float len = (float) Math.sqrt(dx * dx + dy * dy);
+                if (len > 1f) { dx /= len; dy /= len; }
+                float deadZone = 0.13f;
+                if (Math.abs(dx) < deadZone) dx = 0;
+                if (Math.abs(dy) < deadZone) dy = 0;
+                joyX = dx; joyY = dy;
+                joystickActive = (dx != 0 || dy != 0);
+                left = dx < -0.18f; right = dx > 0.18f;
+                up = dy < -0.18f; down = dy > 0.18f;
+            }
+        }
+
+        for (Integer id : activeTouches.keySet()) {
+            if (id == joystickPointer) continue;
+            float[] pos = activeTouches.get(id);
+            if (hit(pos[0], pos[1], 187, 220, 252, 243)) runHeld = true;
+        }
+        running = runHeld;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        int index = e.getActionIndex();
+        int pointer = e.getPointerId(index);
+        long now = SystemClock.uptimeMillis();
+
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            float[] q = mapTouch(e.getX(index), e.getY(index));
+            float x = q[0], y = q[1];
+            activeTouches.put(pointer, new float[]{x, y});
+
+            if (state != ST_PLAY) {
+                // Any tap advances intro / death / level-complete / win screens.
+                if (state == ST_INTRO) {
+                    state = ST_PLAY;
+                    stateAt = now;
+                    say(level.intro);
+                } else if (state == ST_DEAD) {
+                    restartLevel();
+                } else if (state == ST_LEVEL_DONE) {
+                    nextLevel();
+                } else if (state == ST_WON) {
+                    restartGame();
+                }
+                activeTouches.clear();
+                joystickPointer = -1;
+                invalidate();
+                return true;
+            }
+
+            if (bag) {
+                if (hit(x, y, 360, 59, 388, 82) || hit(x, y, 329, 220, 394, 243)) {
+                    bag = false;
+                    say("РЮКЗАК ЗАКРЫТ");
+                }
+                invalidate();
+                return true;
+            }
+
+            if (puzzle != null && puzzle.active) {
+                int id = puzzleButtonAt(x, y);
+                if (id == Puzzle.BTN_CLOSE) {
+                    puzzle.close();
+                } else if (id >= 0) {
+                    if (puzzle.tap(id, now)) onPuzzleSolved();
+                } else if (!hit(x, y, 60, 30, 420, 240)) {
+                    puzzle.close();
+                }
+                invalidate();
+                return true;
+            }
+
+            if (x < 91 && y > 210 && joystickPointer == -1) {
+                joystickPointer = pointer;
+            } else if (!hit(x, y, 187, 220, 252, 243)) {
+                tapControl(x, y);
+            }
+            updateTouchControls();
+            invalidate();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                int id = e.getPointerId(i);
+                float[] q = mapTouch(e.getX(i), e.getY(i));
+                activeTouches.put(id, new float[]{q[0], q[1]});
+            }
+            updateTouchControls();
+            invalidate();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            activeTouches.remove(pointer);
+            if (pointer == joystickPointer) joystickPointer = -1;
+            if (action == MotionEvent.ACTION_CANCEL) {
+                activeTouches.clear();
+                joystickPointer = -1;
+            }
+            updateTouchControls();
+            invalidate();
+            return true;
+        }
+        return true;
+    }
+
+
+    /**
+     * Procedural sound engine for WALLBANNON2.
+     *
+     * All sounds are synthesized at runtime: no external audio assets required.
+     *
+     * LIFECYCLE (important):
+     * Every AudioTrack is created lazily in start() and must be released with
+     * release() when the player leaves the game. release() is idempotent and
+     * start() can be called again afterwards, so the Activity can simply call:
+     *
+     *   onPause  -> gameView.releaseAudio()
+     *   onResume -> gameView.resumeAudio()
+     *
+     * The View also releases itself from onDetachedFromWindow() and when its
+     * window becomes invisible, which covers navigation and backgrounding.
+     */
+    static class GameAudio {
+
+        private static final int RATE = 22050;
+
+        private AudioTrack ambience;
+        private AudioTrack footstepTrack;
+        private AudioTrack heartbeatTrack;
+        private AudioTrack stingTrack;
+
+        private long nextHeartbeatAt = 0;
+        private int currentMood = -1;
+
+        /** Creates all tracks. Safe to call repeatedly; existing tracks are kept. */
+        public synchronized void start(int mood) {
+            if (mood != currentMood) {
+                releaseAmbience();
+                currentMood = mood;
+                ambience = buildAmbience(mood);
+                if (ambience != null) {
+                    try {
+                        ambience.play();
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (footstepTrack == null) footstepTrack = buildFootstep();
+            if (heartbeatTrack == null) heartbeatTrack = buildHeartbeat();
+            if (stingTrack == null) stingTrack = buildSting();
+        }
+
+        /** Stops and releases every track. Safe to call many times. */
+        public synchronized void release() {
+            releaseAmbience();
+            releaseTrack(footstepTrack);
+            footstepTrack = null;
+            releaseTrack(heartbeatTrack);
+            heartbeatTrack = null;
+            releaseTrack(stingTrack);
+            stingTrack = null;
+            currentMood = -1;
+            nextHeartbeatAt = 0;
+        }
+
+        public synchronized boolean isRunning() {
+            return ambience != null;
+        }
+
+        private void releaseAmbience() {
+            releaseTrack(ambience);
+            ambience = null;
+        }
+
+        private static void releaseTrack(AudioTrack track) {
+            if (track == null) return;
+            try { track.stop(); } catch (Throwable ignored) { }
+            try { track.release(); } catch (Throwable ignored) { }
+        }
+
+        /** Low looping drone. Mood changes the root frequency and the volume. */
+        private AudioTrack buildAmbience(int mood) {
+            try {
+                final int seconds = 4;
+                short[] samples = new short[RATE * seconds];
+                Random wave = new Random(90210 + mood * 77);
+                double root = 55.0 * Math.pow(2.0, (mood % 6) / 12.0);
+                double volume = 0.20f + 0.02f * (mood % 3);
+                for (int i = 0; i < samples.length; i++) {
+                    double t = i / (double) RATE;
+                    double fade = 0.72 + 0.28 * Math.sin(2.0 * Math.PI * t / seconds);
+                    double drone = Math.sin(2.0 * Math.PI * root * t) * 0.17
+                            + Math.sin(2.0 * Math.PI * root * 1.5 * t) * 0.085
+                            + Math.sin(2.0 * Math.PI * root * 2.0 * t) * 0.035;
+                    double distantBell = Math.sin(2.0 * Math.PI * root * 3.0 * t
+                            + Math.sin(t * 0.7) * 0.4) * 0.018;
+                    double pulse = Math.sin(2.0 * Math.PI * (0.22 + mood * 0.03) * t) * 0.025;
+                    double heartbeat = Math.pow(Math.max(0, Math.sin(2.0 * Math.PI * 0.48 * t)), 8) * 0.035;
+                    double hiss = (wave.nextDouble() - 0.5) * (0.009 + 0.002 * mood);
+                    samples[i] = (short) (Math.max(-1, Math.min(1,
+                            (drone + distantBell + pulse + heartbeat + hiss) * fade)) * 32767);
+                }
+                AudioTrack track = newTrack(samples.length * 2);
+                if (track == null) return null;
+                track.write(samples, 0, samples.length);
+                track.setLoopPoints(0, samples.length, -1);
+                track.setVolume(volume);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        /** Single footstep, replayed from the header on every step. */
+        private AudioTrack buildFootstep() {
+            try {
+                short[] step = new short[RATE / 7];
+                Random stepNoise = new Random(31415);
+                for (int i = 0; i < step.length; i++) {
+                    double t = i / (double) RATE;
+                    double env = Math.exp(-t * 34.0);
+                    double low = Math.sin(2 * Math.PI * (72.0 - 18.0 * t) * t) * 0.34;
+                    double grit = (stepNoise.nextDouble() - 0.5) * 0.30;
+                    step[i] = (short) (Math.max(-1, Math.min(1, (low + grit) * env)) * 15000);
+                }
+                AudioTrack track = newTrack(step.length * 2);
+                if (track == null) return null;
+                track.write(step, 0, step.length);
+                track.setVolume(0.48f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        /** Two low thumps used as a proximity heartbeat. */
+        private AudioTrack buildHeartbeat() {
+            try {
+                int length = RATE / 2;
+                short[] beat = new short[length];
+                for (int i = 0; i < length; i++) {
+                    double t = i / (double) RATE;
+                    double env1 = Math.exp(-t * 18.0);
+                    double env2 = t > 0.22 ? Math.exp(-(t - 0.22) * 20.0) : 0;
+                    double s = Math.sin(2 * Math.PI * 48.0 * t) * env1 * 0.8
+                            + Math.sin(2 * Math.PI * 42.0 * t) * env2 * 0.6;
+                    beat[i] = (short) (Math.max(-1, Math.min(1, s)) * 20000);
+                }
+                AudioTrack track = newTrack(beat.length * 2);
+                if (track == null) return null;
+                track.write(beat, 0, beat.length);
+                track.setVolume(0.5f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        /** Short dissonant screech for alerts and deaths. */
+        private AudioTrack buildSting() {
+            try {
+                int length = RATE / 2;
+                short[] sting = new short[length];
+                Random noise = new Random(666);
+                for (int i = 0; i < length; i++) {
+                    double t = i / (double) RATE;
+                    double env = Math.exp(-t * 5.0);
+                    double screech = Math.sin(2 * Math.PI * (900.0 - 600.0 * t) * t) * 0.25
+                            + Math.sin(2 * Math.PI * 1313.0 * t) * 0.15
+                            + (noise.nextDouble() - 0.5) * 0.2;
+                    sting[i] = (short) (Math.max(-1, Math.min(1, screech * env)) * 22000);
+                }
+                AudioTrack track = newTrack(sting.length * 2);
+                if (track == null) return null;
+                track.write(sting, 0, sting.length);
+                track.setVolume(0.6f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private static AudioTrack newTrack(int bufferBytes) {
+            try {
+                int min = AudioTrack.getMinBufferSize(RATE,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                return new AudioTrack(AudioManager.STREAM_MUSIC, RATE,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        Math.max(min, bufferBytes), AudioTrack.MODE_STATIC);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        /** Plays a footstep from the beginning. */
+        public synchronized void footstep(boolean sprint) {
+            if (footstepTrack == null) return;
+            try {
+                footstepTrack.pause();
+                footstepTrack.flush();
+                footstepTrack.setPlaybackHeadPosition(0);
+                footstepTrack.setVolume(sprint ? 0.70f : 0.42f);
+                footstepTrack.play();
+            } catch (Throwable ignored) { }
+        }
+
+        /** Heartbeat throttled internally; intensity 0..1 scales the volume. */
+        public synchronized void heartbeat(float intensity, long now) {
+            if (heartbeatTrack == null || intensity <= 0.05f) return;
+            if (now < nextHeartbeatAt) return;
+            nextHeartbeatAt = now + (long) (900 - 550 * Math.min(1, intensity));
+            try {
+                heartbeatTrack.pause();
+                heartbeatTrack.flush();
+                heartbeatTrack.setPlaybackHeadPosition(0);
+                heartbeatTrack.setVolume(0.25f + 0.55f * Math.min(1, intensity));
+                heartbeatTrack.play();
+            } catch (Throwable ignored) { }
+        }
+
+        /** One-shot sting for alerts, deaths and level completion. */
+        public synchronized void sting(float volume) {
+            if (stingTrack == null) return;
+            try {
+                stingTrack.pause();
+                stingTrack.flush();
+                stingTrack.setPlaybackHeadPosition(0);
+                stingTrack.setVolume(Math.max(0, Math.min(1, volume)));
+                stingTrack.play();
+            } catch (Throwable ignored) { }
+        }
+
+        /** Ducks the ambience while the monster is chasing. */
+        public synchronized void setTension(float tension) {
+            if (ambience == null) return;
+            try {
+                ambience.setVolume(0.16f + 0.14f * (1f - Math.min(1, tension)));
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    /**
+     * Static definitions of every biome / level in WALLBANNON2.
+     *
+     * A level changes: the color palette of the room, the ambient particles,
+     * the darkness, the monster (kind and speed), the collectible item, the
+     * note with a hint and the puzzle that unlocks the exit door.
+     */
+    static class LevelData {
+
+        public final String name;
+        public final String subtitle;
+        public final String intro;
+        public final String itemName;
+        public final String puzzleHint;
+
+        public final int[] floorColors;
+        public final int[] wallColors;
+        public final int accent;
+
+        /** 0 dust, 1 steam, 2 drips, 3 spores, 4 embers, 5 ash */
+        public final int particleKind;
+        /** Base darkness alpha applied over the room. */
+        public final int darkness;
+
+        public final int monsterKind;
+        public final float monsterSpeed;
+
+        public final int puzzleType;
+        public final String code;
+        public final int[] valveTarget;
+
+        public final int[] itemPos;
+        public final int[] notePos;
+        public final int[] lockerPos;
+        public final int[] terminalPos;
+
+        /** 0 desk, 1 pipes, 2 shelves, 3 tanks, 4 crates, 5 machinery */
+        public final int propKind;
+
+        public LevelData(String name, String subtitle, String intro, String itemName,
+                         String puzzleHint, int[] floorColors, int[] wallColors, int accent,
+                         int particleKind, int darkness, int monsterKind, float monsterSpeed,
+                         int puzzleType, String code, int[] valveTarget,
+                         int[] itemPos, int[] notePos, int[] lockerPos, int[] terminalPos,
+                         int propKind) {
+            this.name = name;
+            this.subtitle = subtitle;
+            this.intro = intro;
+            this.itemName = itemName;
+            this.puzzleHint = puzzleHint;
+            this.floorColors = floorColors;
+            this.wallColors = wallColors;
+            this.accent = accent;
+            this.particleKind = particleKind;
+            this.darkness = darkness;
+            this.monsterKind = monsterKind;
+            this.monsterSpeed = monsterSpeed;
+            this.puzzleType = puzzleType;
+            this.code = code;
+            this.valveTarget = valveTarget;
+            this.itemPos = itemPos;
+            this.notePos = notePos;
+            this.lockerPos = lockerPos;
+            this.terminalPos = terminalPos;
+            this.propKind = propKind;
+        }
+
+        public static LevelData[] createLevels() {
+            return new LevelData[]{
+                    new LevelData(
+                            "ПОДВАЛ", "НОЧНАЯ СМЕНА 01",
+                            "НАЙДИ КЛЮЧ И РАЗБЕРИСЬ С ЩИТКОМ. НЕ ДАЙ ЕМУ ТЕБЯ УВИДЕТЬ.",
+                            "РЖАВЫЙ КЛЮЧ",
+                            "ПОСЛЕДОВАТЕЛЬНОСТЬ ЛАМПОЧЕК НА ЩИТКЕ",
+                            new int[]{0xff303a35, 0xff29332f, 0xff343d37, 0xff2b3531},
+                            new int[]{0xff41483e, 0xff4b5044, 0xff353e39, 0xff596052},
+                            0xffd2ad55, 0, 0xd9,
+                            0, 31f,
+                            Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
+                            new int[]{276, 211}, new int[]{86, 166}, new int[]{348, 184},
+                            new int[]{421, 178}, 0),
+                    new LevelData(
+                            "КОТЕЛЬНАЯ", "НОЧНАЯ СМЕНА 02",
+                            "ПАР ИДЁТ ИЗ ТРУБ. ОТРЕГУЛИРУЙ ВЕНТИЛИ ПО ДАВЛЕНИЮ.",
+                            "СТАЛЬНАЯ РУКОЯТКА",
+                            "ТАБЛИЧКА ОКОЛО ВЕНТИЛЕЙ: ЦЕЛЕВОЕ ДАВЛЕНИЕ",
+                            new int[]{0x3f3a2c, 0x37332a, 0x454030, 0x3a362b},
+                            new int[]{0x4e4636, 0x585040, 0x423c30, 0x655c47},
+                            0xffb56a3c, 1, 0xe2,
+                            1, 36f,
+                            Puzzle.TYPE_VALVES, "", new int[]{2, 0, 3},
+                            new int[]{96, 200}, new int[]{180, 150}, new int[]{360, 190},
+                            new int[]{430, 120}, 1),
+                    new LevelData(
+                            "АРХИВ", "НОЧНАЯ СМЕНА 03",
+                            "СТЕЛЛАЖИ ДО ПОТОЛКА. КОД ОТ ДВЕРИ НАПИСАН В ЗАПИСКЕ.",
+                            "АРХИВНАЯ КАРТА",
+                            "ЗАПИСКА СОДЕРЖИТ 4-ЗНАЧНЫЙ КОД",
+                            new int[]{0x33313a, 0x2c2a33, 0x3a3742, 0x302e38},
+                            new int[]{0x45424f, 0x4f4c58, 0x3a3744, 0x5a5664},
+                            0xff9a7ad2, 2, 0xe6,
+                            2, 34f,
+                            Puzzle.TYPE_CODE, "3147", new int[]{0, 0, 0},
+                            new int[]{70, 190}, new int[]{110, 150}, new int[]{350, 195},
+                            new int[]{420, 180}, 2),
+                    new LevelData(
+                            "ЛАБОРАТОРИЯ", "НОЧНАЯ СМЕНА 04",
+                            "СПОРЫ В ВОЗДУХЕ. ТУТ ОН БЫСТРЕЕ. НУЖНА КАРТА ДОСТУПА.",
+                            "КАРТА ДОСТУПА",
+                            "ПОСЛЕДОВАТЕЛЬНОСТЬ НА ПАНЕЛИ ДОСТУПА",
+                            new int[]{0x2c3a33, 0x26332d, 0x33443a, 0x2a3831},
+                            new int[]{0x3b5044, 0x46604f, 0x32463b, 0x537059},
+                            0xff6ad2a0, 3, 0xe9,
+                            3, 40f,
+                            Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
+                            new int[]{400, 200}, new int[]{80, 150}, new int[]{200, 200},
+                            new int[]{430, 90}, 3),
+                    new LevelData(
+                            "МАШИННЫЙ ЗАЛ", "НОЧНАЯ СМЕНА 05",
+                            "ЖАР ОТ ПЕЧЕЙ. ВЕНТИЛИ И КОД — ВСЁ ПРИГОДИТСЯ.",
+                            "ИНЖЕНЕРНЫЙ КЛЮЧ",
+                            "ЦЕЛЕВОЕ ДАВЛЕНИЕ НА ЩИТКЕ",
+                            new int[]{0x3a2f2c, 0x332a27, 0x443632, 0x382e2b},
+                            new int[]{0x503f38, 0x5c4a40, 0x453730, 0x6a5448},
+                            0xffff7a3c, 4, 0xec,
+                            1, 44f,
+                            Puzzle.TYPE_VALVES, "", new int[]{3, 1, 2},
+                            new int[]{60, 200}, new int[]{240, 160}, new int[]{330, 195},
+                            new int[]{430, 130}, 4),
+                    new LevelData(
+                            "ЧЕРДАК", "ФИНАЛЬНЫЙ ВЫХОД",
+                            "ПОСЛЕДНЯЯ ДВЕРЬ. КОД ИЗ АРХИВА ОТКРОЕТ ЕЁ. БЕГИ.",
+                            "КЛЮЧ ОТ ЧЕРДАКА",
+                            "КОД ОТ ФИНАЛЬНОЙ ДВЕРИ",
+                            new int[]{0x2e2e38, 0x282833, 0x353542, 0x2c2c36},
+                            new int[]{0x40404e, 0x4a4a5a, 0x363644, 0x565668},
+                            0xffd2d2ff, 5, 0xf0,
+                            2, 48f,
+                            Puzzle.TYPE_CODE, "7259", new int[]{0, 0, 0},
+                            new int[]{240, 200}, new int[]{120, 150}, new int[]{360, 190},
+                            new int[]{430, 180}, 5)
+            };
+        }
+
+        public int floorColor(int tx, int ty) {
+            return floorColors[((tx * 17 + ty * 31) % floorColors.length + floorColors.length)
+                    % floorColors.length];
+        }
+
+        public int wallColor(int i) {
+            return wallColors[i % wallColors.length];
+        }
+    }
+
+    /**
+     * Monster AI: wanders, sees the flashlight beam, hears running footsteps
+     * and chases the player. Hiding breaks direct detection.
+     */
+    static class Monster {
+
+        public float x, y;
+        public boolean alert;
+        public float pulse, breath;
+
+        private final int kind;
+        private final float baseSpeed;
+        private final Random rng;
+
+        private float targetX, targetY;
+        private float lostSightTime, wanderTimer;
+        private long nextWanderAt;
+        private float investigateTimer;
+
+        public Monster(LevelData level, long seed) {
+            this.kind = level.monsterKind;
+            this.baseSpeed = level.monsterSpeed;
+            this.rng = new Random(seed);
+            this.x = 405;
+            this.y = 86;
+            this.targetX = x;
+            this.targetY = y;
+        }
+
+        public int getKind() {
+            return kind;
+        }
+
+        public float distanceTo(float px, float py) {
+            float dx = px - x, dy = py - y;
+            return (float) Math.sqrt(dx * dx + dy * dy);
+        }
+
+        /**
+         * @return true when the monster catches the player this frame.
+         */
+        public boolean update(float dt, long now, float px, float py, float noise,
+                              boolean lit, boolean hiding) {
+            pulse += dt * 3;
+            breath += dt * (alert ? 8f : 2.0f);
+
+            if (hiding) {
+                alert = false;
+                lostSightTime += dt;
+                wander(dt, now);
+                return false;
+            }
+
+            float d = distanceTo(px, py);
+            boolean heard = noise > 0.42f && d < 235;
+
+            if (lit || heard) {
+                targetX = px;
+                targetY = py;
+                lostSightTime = 0;
+                investigateTimer = 2.4f;
+                alert = true;
+            } else {
+                lostSightTime += dt;
+                investigateTimer = Math.max(0, investigateTimer - dt);
+                if (lostSightTime > 1.15f) alert = false;
+            }
+
+            if (!alert) wander(dt, now);
+
+            float goalX = alert ? targetX : this.targetX;
+            float goalY = alert ? targetY : this.targetY;
+            float gx = goalX - x, gy = goalY - y;
+            float gd = (float) Math.sqrt(gx * gx + gy * gy);
+            float speed = alert ? baseSpeed : baseSpeed * 0.34f;
+            if (heard && alert) speed += 8;
+            if (gd > 2) {
+                x += gx / gd * speed * dt;
+                y += gy / gd * speed * dt;
+            }
+            x = clamp(x, 25, 455);
+            y = clamp(y, 67, 207);
+
+            // At arm's length the creature detects the player even in darkness.
+            if (d < 15.5f) return true;
+            return alert && d < 24f && heard;
+        }
+
+        private void wander(float dt, long now) {
+            if (now >= nextWanderAt || wanderTimer <= 0) {
+                targetX = clamp(x + (rng.nextFloat() - 0.5f) * 190, 35, 445);
+                targetY = clamp(y + (rng.nextFloat() - 0.5f) * 120, 78, 235);
+                wanderTimer = 2.0f + rng.nextFloat() * 2.8f;
+                nextWanderAt = now + (long) (wanderTimer * 1000);
+            }
+            wanderTimer -= dt;
+        }
+
+        private static float clamp(float v, float a, float b) {
+            return Math.max(a, Math.min(b, v));
+        }
+    }
+
+    /**
+     * Unlock puzzles. Three minigames are supported:
+     *
+     * TYPE_CODE   - 4-digit code lock. Buttons 0-3 increase digits, 4-7 decrease,
+     *               8 confirms, 9 closes the panel.
+     * TYPE_VALVES - 3 pressure valves, each cycles 0..3. Buttons 0-2 cycle a valve,
+     *               9 closes. Match the target pressure shown on the plaque.
+     * TYPE_SIMON  - repeat the flashing sequence of 4 tiles. Buttons 0-3 are the
+     *               tiles, 9 closes. The panel calls tick() every frame.
+     *
+     * The view owns drawing; this class owns only the logic and state.
+     */
+    static class Puzzle {
+
+        public static final int TYPE_CODE = 1;
+        public static final int TYPE_VALVES = 2;
+        public static final int TYPE_SIMON = 3;
+
+        public static final int BTN_ENTER = 8;
+        public static final int BTN_CLOSE = 9;
+
+        public final int type;
+        public boolean active = false;
+        public boolean solved = false;
+        public int mistakes = 0;
+
+        // Code lock state.
+        public int[] entry = new int[4];
+        private final String code;
+
+        // Valve state.
+        public int[] valves = new int[3];
+        private final int[] target;
+
+        // Simon state.
+        private int[] sequence;
+        private boolean showing = false;
+        private long phaseAt = 0;
+        private int showIndex = -1;
+        private int inputIndex = 0;
+        private final Random rng = new Random(4242);
+
+        public Puzzle(LevelData level) {
+            this.type = level.puzzleType;
+            this.code = level.code;
+            this.target = level.valveTarget;
+            if (type == TYPE_SIMON) {
+                sequence = new int[4];
+                for (int i = 0; i < sequence.length; i++) {
+                    sequence[i] = rng.nextInt(4);
+                }
+            }
+        }
+
+        public void open(long now) {
+            active = true;
+            if (type == TYPE_SIMON && !solved) startShowing(now);
+        }
+
+        public void close() {
+            active = false;
+        }
+
+        public boolean isCode() {
+            return type == TYPE_CODE;
+        }
+
+        public boolean isValves() {
+            return type == TYPE_VALVES;
+        }
+
+        public boolean isSimon() {
+            return type == TYPE_SIMON;
+        }
+
+        public int codeDigit(int i) {
+            return code != null && i < code.length() ? code.charAt(i) - '0' : 0;
+        }
+
+        public int targetValve(int i) {
+            return target != null && i < target.length ? target[i] : 0;
+        }
+
+        /** Called every frame so the Simon sequence can advance. */
+        public void tick(long now) {
+            if (!active || solved || type != TYPE_SIMON || !showing) {
+                showIndex = -1;
+                return;
+            }
+            long elapsed = now - phaseAt;
+            int idx = (int) (elapsed / 620);
+            if (idx >= sequence.length) {
+                showing = false;
+                showIndex = -1;
+                inputIndex = 0;
+            } else {
+                showIndex = sequence[idx];
+            }
+        }
+
+        /** Tile that should glow right now, or -1. Used by the renderer. */
+        public int litTile() {
+            return showing ? showIndex : -1;
+        }
+
+        public boolean awaitingInput() {
+            return type == TYPE_SIMON && !showing && !solved;
+        }
+
+        public String simonStatus() {
+            if (solved) return "ВЕРНО";
+            return showing ? "СМОТРИ ВНИМАТЕЛЬНО..." : "ПОВТОРИ ПОСЛЕДОВАТЕЛЬНОСТЬ";
+        }
+
+        private void startShowing(long now) {
+            showing = true;
+            phaseAt = now;
+            inputIndex = 0;
+            showIndex = -1;
+        }
+
+        /**
+         * Handles a button tap. Returns true when this tap solved the puzzle.
+         */
+        public boolean tap(int button, long now) {
+            if (!active || solved) return false;
+            switch (type) {
+                case TYPE_CODE:
+                    return tapCode(button);
+                case TYPE_VALVES:
+                    return tapValves(button);
+                case TYPE_SIMON:
+                    return tapSimon(button, now);
+                default:
+                    return false;
+            }
+        }
+
+        private boolean tapCode(int button) {
+            if (button >= 0 && button < 4) {
+                entry[button] = (entry[button] + 1) % 10;
+                return false;
+            }
+            if (button >= 4 && button < 8) {
+                int d = button - 4;
+                entry[d] = (entry[d] + 9) % 10;
+                return false;
+            }
+            if (button == BTN_ENTER) {
+                for (int i = 0; i < 4; i++) {
+                    if (entry[i] != codeDigit(i)) {
+                        mistakes++;
+                        entry = new int[4];
+                        return false;
+                    }
+                }
+                solved = true;
+                active = false;
+                return true;
+            }
+            return false;
+        }
+
+        private boolean tapValves(int button) {
+            if (button >= 0 && button < 3) {
+                valves[button] = (valves[button] + 1) % 4;
+                for (int i = 0; i < 3; i++) {
+                    if (valves[i] != targetValve(i)) return false;
+                }
+                solved = true;
+                active = false;
+                return true;
+            }
+            return false;
+        }
+
+        private boolean tapSimon(int button, long now) {
+            if (button == BTN_CLOSE) return false;
+            if (showing || button < 0 || button > 3) return false;
+            if (button == sequence[inputIndex]) {
+                inputIndex++;
+                if (inputIndex >= sequence.length) {
+                    solved = true;
+                    active = false;
+                    return true;
+                }
+            } else {
+                mistakes++;
+                startShowing(now);
+            }
+            return false;
+        }
+    }
+}
