@@ -53,7 +53,10 @@ public class GameView extends View {
     private float battery = 100;
     private boolean lamp = true, hiding, bag, running;
     private boolean hasItem, noteFound, puzzleSolved;
-    private long hideEnd, noticeEnd;
+    private long hideEnd, noticeEnd, invulnUntil, hurtFlash, flareUntil;
+    private int health = 3, batteries = 1, flares = 1;
+    private float flareX, flareY;
+    private boolean paused, muted;
     private String notice = "";
 
     // World objects.
@@ -104,6 +107,7 @@ public class GameView extends View {
         if (visibility == VISIBLE) {
             audio.start(levelIndex);
         } else {
+            paused = true;
             audio.release();
         }
     }
@@ -166,6 +170,20 @@ public class GameView extends View {
         return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
+    // Inner wall segments as AABBs: x1, y1, x2, y2. Used for collision.
+    private static final float[][] WALLS = {
+            {126, 58, 133, 128}, {126, 124, 217, 131}, {316, 58, 323, 136},
+            {316, 132, 407, 139}, {217, 190, 224, 254}, {217, 190, 300, 197},
+            {400, 170, 407, 254}
+    };
+
+    private static boolean blocked(float x, float y, float r) {
+        for (float[] w : WALLS) {
+            if (x + r > w[0] && x - r < w[2] && y + r > w[1] && y - r < w[3]) return true;
+        }
+        return false;
+    }
+
     private boolean hit(float x, float y, int l, int t, int r, int b) {
         return x >= l && x <= r && y >= t && y <= b;
     }
@@ -182,6 +200,8 @@ public class GameView extends View {
         hiding = false; bag = false; running = false;
         hasItem = false; noteFound = false; puzzleSolved = false;
         noise = 0; stepTime = 0; idleBob = 0;
+        health = 3; batteries = 1; flares = 1;
+        invulnUntil = 0; hurtFlash = 0; flareUntil = 0; paused = false;
         levelTime = 0;
         monster = new Monster(level, 7219 + index * 131);
         puzzle = new Puzzle(level);
@@ -260,11 +280,11 @@ public class GameView extends View {
         float dt = Math.min(0.045f, (now - lastFrame) / 1000f);
         lastFrame = now;
 
-        if (state == ST_PLAY) {
+        if (state == ST_PLAY && !paused) {
             levelTime += dt;
             updatePlay(dt, now);
         }
-        if (puzzle != null) puzzle.tick(now);
+        if (puzzle != null && !paused) puzzle.tick(now);
     }
 
     private void updatePlay(float dt, long now) {
@@ -278,10 +298,12 @@ public class GameView extends View {
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         if (len > 0 && !hiding && !bag && puzzle != null && !puzzle.active) {
             dx /= len; dy /= len;
-            float speed = running ? 100 : 66;
+            float speed = (running ? 100 : 66) * (level.particleKind == 6 ? 0.82f : 1f);
             vx = dx * speed; vy = dy * speed;
-            px += dx * speed * dt;
-            py += dy * speed * dt;
+            float nx = px + dx * speed * dt;
+            float ny = py + dy * speed * dt;
+            if (!blocked(nx, py, 8)) px = nx;
+            if (!blocked(px, ny, 8)) py = ny;
             stepTime += dt * (running ? 13 : 7);
             noise = running ? 1 : 0.25f;
             long stepGap = running ? 285 : 465;
@@ -309,10 +331,7 @@ public class GameView extends View {
                 && monster.distanceTo(px, py) < 172;
         boolean caught = monster.update(dt, now, px, py, noise, lit, hiding || bag
                 || (puzzle != null && puzzle.active));
-        if (caught) {
-            die();
-            return;
-        }
+        if (caught) hurt(now);
 
         float md = monster.distanceTo(px, py);
         if (md < 140 && !hiding) {
@@ -391,6 +410,89 @@ public class GameView extends View {
         return "ПРЕДМЕТЫ: ПОДОЙДИ БЛИЖЕ -> ДЕЙСТВИЕ";
     }
 
+    private void hurt(long now) {
+        if (now < invulnUntil || state != ST_PLAY) return;
+        health--;
+        hurtFlash = now + 450;
+        invulnUntil = now + 1600;
+        audio.sting(0.7f);
+        if (health <= 0) {
+            die();
+            return;
+        }
+        say("ТЕБЯ ЦАПНУЛИ! ОСТАЛОСЬ ЖИЗНЕЙ: " + health);
+        float dx = px - monster.x, dy = py - monster.y;
+        float d = (float) Math.sqrt(dx * dx + dy * dy);
+        if (d > 0.1f) {
+            float kx = px + dx / d * 26, ky = py + dy / d * 26;
+            if (!blocked(kx, py, 8)) px = clamp(kx, 26, 454);
+            if (!blocked(px, ky, 8)) py = clamp(ky, 66, 196);
+        }
+    }
+
+    private void useBattery() {
+        if (batteries <= 0) { say("БАТАРЕЙ НЕТ"); return; }
+        batteries--;
+        battery = 100;
+        say("ФОНАРЬ ЗАРЯЖЁН");
+    }
+
+    private void useFlare() {
+        if (flares <= 0) { say("ФАКЕЛОВ НЕТ"); return; }
+        flares--;
+        flareX = px; flareY = py;
+        flareUntil = SystemClock.uptimeMillis() + 8000;
+        monster.lure(px, py);
+        say("ФАКЕЛ ОТВЛЕКАЕТ МОНСТРА!");
+    }
+
+    private void drawHeart(int x, int y, boolean full) {
+        int c = full ? 0xffff5a5a : 0xff3a3f3a;
+        rect(x + 1, y, 3, 2, c);
+        rect(x + 7, y, 3, 2, c);
+        rect(x, y + 2, 11, 3, c);
+        rect(x + 1, y + 5, 9, 2, c);
+        rect(x + 2, y + 7, 7, 2, c);
+        rect(x + 4, y + 9, 3, 2, c);
+        if (full) dot(x + 2, y + 2, 0xffffc0c0);
+    }
+
+    private void drawRadar(long now) {
+        if (state != ST_PLAY || bag || paused || (puzzle != null && puzzle.active)) return;
+        int rx = 96, ry = 62, rw = 44, rh = 28;
+        rect(rx, ry, rw, rh, 0x990a120e);
+        rect(rx, ry, rw, 1, level.wallColor(3));
+        rect(rx, ry + rh - 1, rw, 1, level.wallColor(3));
+        float ox, oy;
+        if (!hasItem) { ox = level.itemPos[0]; oy = level.itemPos[1]; }
+        else if (!puzzleSolved) { ox = level.terminalPos[0]; oy = level.terminalPos[1]; }
+        else { ox = 256; oy = 82; }
+        if ((now / 400) % 2 == 0) {
+            dot(rx + (int) (ox / 480f * rw), ry + (int) ((oy - 58) / 196f * rh), level.accent);
+        }
+        if (monster.distanceTo(px, py) < 130) {
+            dot(rx + (int) (monster.x / 480f * rw), ry + (int) ((monster.y - 58) / 196f * rh), 0xffff5a4a);
+        }
+        dot(rx + (int) (px / 480f * rw), ry + (int) ((py - 58) / 196f * rh), 0xffffffff);
+    }
+
+    private void drawFlare(long now) {
+        if (now >= flareUntil) return;
+        int fx = (int) flareX, fy = (int) flareY;
+        int f = (int) ((now / 80) % 3);
+        rect(fx - 2, fy - 6 - f, 4, 8 + f, 0xffff5a2f);
+        dot(fx, fy - 8 - f, 0xffffe0a0);
+        dot(fx + 3, fy - 12 - (int) ((now / 100) % 6), 0xff8a8a8a);
+    }
+
+    private void drawHurtFlash(long now) {
+        if (now >= hurtFlash) return;
+        rect(18, 58, 462, 5, 0x66ff2020);
+        rect(18, 248, 462, 5, 0x66ff2020);
+        rect(18, 58, 5, 195, 0x66ff2020);
+        rect(475, 58, 5, 195, 0x66ff2020);
+    }
+
     // ------------------------------------------------------------------
     // Scene rendering
     // ------------------------------------------------------------------
@@ -401,11 +503,13 @@ public class GameView extends View {
         drawWalls(now);
         drawDecor();
         drawProps(now);
+        drawFlare(now);
         drawParticles(now);
         drawMonster(now);
         drawBanana();
         drawAmbientFx(now);
         drawDarkness(now);
+        drawHurtFlash(now);
         drawHUD(now);
         if (bag) drawInventory();
         if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
@@ -549,15 +653,14 @@ public class GameView extends View {
                 drawGeneratorDecor(48, 194);
                 break;
             case 1:
-                drawBoiler(60, 150);
+                drawBoiler(40, 90);
                 drawPipeRun(120, 70, 360, 70);
                 drawValveWheel(410, 200);
                 break;
             case 2:
-                drawShelfRow(40, 90);
-                drawShelfRow(40, 130);
-                drawShelfRow(300, 90);
-                drawShelfRow(300, 130);
+                drawShelfRow(40, 80);
+                drawShelfRow(40, 120);
+                drawShelfRow(300, 80);
                 break;
             case 3:
                 drawTank(70, 150, now0());
@@ -565,16 +668,41 @@ public class GameView extends View {
                 drawTank(330, 150, now0());
                 break;
             case 4:
-                drawFurnace(60, 160);
+                drawFurnace(40, 90);
                 drawCrates(380, 190);
                 drawPipeRun(120, 70, 360, 70);
                 break;
-            default:
+            case 5:
                 drawGeneratorDecor(60, 180);
                 drawCrates(370, 190);
                 drawPipeRun(120, 70, 360, 70);
                 break;
+            case 6:
+                drawSarcophagus(60, 150);
+                drawSarcophagus(320, 150);
+                drawBonePile(200, 170);
+                drawBonePile(380, 110);
+                break;
+            default:
+                break;
         }
+    }
+
+    private void drawSarcophagus(int x, int y) {
+        rect(x, y, 46, 26, 0xff1c1a16);
+        rect(x + 2, y + 2, 42, 22, level.wallColor(0));
+        rect(x + 4, y + 4, 38, 18, level.wallColor(1));
+        rect(x + 20, y + 6, 4, 14, level.wallColor(3));
+        rect(x + 15, y + 10, 14, 4, level.wallColor(3));
+        dot(x + 6, y + 6, level.accent);
+    }
+
+    private void drawBonePile(int x, int y) {
+        rect(x, y + 4, 18, 3, 0xffc8c0a8);
+        rect(x + 4, y, 3, 8, 0xffd8d0b8);
+        rect(x + 11, y + 1, 3, 7, 0xffb8b098);
+        dot(x + 2, y + 3, 0xfff0e8d0);
+        dot(x + 15, y + 2, 0xfff0e8d0);
     }
 
     // Particle animation uses the frame clock; kept separate for clarity.
@@ -772,6 +900,18 @@ public class GameView extends View {
                     dot(x, y, 0xff8a8a96);
                 }
                 break;
+            case 6: // water ripples
+                for (int i = 0; i < 8; i++) {
+                    int x = 40 + (i * 57) % 400;
+                    int y = 90 + (i * 29) % 100;
+                    int r = 3 + (int) ((now / 120 + i * 5) % 8);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(1);
+                    p.setColor(0x554a90a8);
+                    g.drawCircle(x, y, r, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                break;
             default: // dust
                 for (int i = 0; i < 15; i++) {
                     int x = 30 + (int) ((i * 31 + now / 160 * (i % 2 + 1)) % 420);
@@ -789,7 +929,7 @@ public class GameView extends View {
         int breath = (int) (Math.sin(monster.breath) * 1.5f);
         rect(x - 16, y + 10, 33, 5, 0x99000000);
 
-        switch (monster.getKind() % 3) {
+        switch (monster.getKind()) {
             case 0: {
                 // THE STALKER — tall crooked humanoid with a split jaw.
                 rect(x - 8, y - 18 + breath, 17, 25, 0xff101513);
@@ -844,7 +984,7 @@ public class GameView extends View {
                 line(x + 13, y + 4, x + 19, y + 13, 0xffddd0a9);
                 break;
             }
-            default: {
+            case 2: {
                 // THE WATCHER — floating hooded shape with many eyes.
                 rect(x - 11, y - 15 + breath, 23, 22, 0xff101716);
                 rect(x - 8, y - 21, 17, 10, 0xff202a26);
@@ -867,6 +1007,39 @@ public class GameView extends View {
                 rect(x - 7, y + 6, 14, 2, 0xff3c453b);
                 break;
             }
+            case 3: {
+                // THE HOUND — fast quadruped with a spiked back.
+                rect(x - 14, y - 2 + breath, 26, 10, 0xff241a16);
+                rect(x - 16, y - 6 + breath, 8, 8, 0xff2e211b);
+                rect(x - 18, y - 4, 4, 3, 0xff120c0a);
+                rect(x - 15, y - 8, 2, 3, 0xff3a2a22);
+                rect(x - 14, y - 5, 2, 2, 0xffff4034);
+                for (int i = 0; i < 4; i++) rect(x - 10 + i * 6, y - 6 + breath, 2, 4, 0xff4a3a30);
+                int lp = (int) (Math.sin(monster.pulse * 2) * 2);
+                rect(x - 12, y + 6, 4, 6 + lp, 0xff1a1210);
+                rect(x + 6, y + 6, 4, 6 - lp, 0xff1a1210);
+                rect(x - 16, y + 11 + lp, 6, 2, 0xff0d0908);
+                rect(x + 4, y + 11 - lp, 6, 2, 0xff0d0908);
+                line(x + 12, y - 2, x + 20, y - 8 + sway, 0xff2e211b);
+                break;
+            }
+            case 4: {
+                // THE WEEPER — slow floating spirit with glowing tears.
+                rect(x - 10, y - 20 + breath, 21, 24, 0xff1a2430);
+                rect(x - 7, y - 26, 15, 9, 0xff232f3d);
+                rect(x - 4, y - 28, 9, 5, 0xff0d141c);
+                rect(x - 6, y - 18, 4, 3, 0xff6ad2ff);
+                rect(x + 2, y - 18, 4, 3, 0xff6ad2ff);
+                int ty = (int) ((now / 120) % 10);
+                rect(x - 5, y - 14 + ty, 1, 4, 0xff9fe8ff);
+                rect(x + 3, y - 14 + ((ty + 5) % 10), 1, 4, 0xff9fe8ff);
+                for (int i = 0; i < 4; i++) rect(x - 9 + i * 5, y + 2, 3, 6 + (i % 2) * 3, 0xff141d28);
+                line(x - 12, y - 6, x - 18, y + 8 + sway, 0xff1a2430);
+                line(x + 12, y - 6, x + 18, y + 8 - sway, 0xff1a2430);
+                break;
+            }
+            default:
+                break;
         }
         if ((now / 180) % 2 == 0) {
             dot(x - 12, y - 4, 0xff8a332b);
@@ -1002,6 +1175,9 @@ public class GameView extends View {
         if (hasItem && puzzleSolved) {
             g.drawCircle(256, 82, 26, p);
         }
+        if (now < flareUntil) {
+            g.drawCircle((int) flareX, (int) flareY, 34, p);
+        }
         p.setXfermode(null);
         g.restoreToCount(layer);
 
@@ -1025,6 +1201,18 @@ public class GameView extends View {
         rect(374, 11, 88, 6, 0xff343c35);
         rect(375, 12, (int) (86 * clamp(battery / 100, 0, 1)), 4,
                 battery > 25 ? 0xffa4c96b : 0xffe05a49);
+        for (int i = 0; i < 3; i++) drawHeart(262 + i * 18, 5, i < health);
+        // Pause and mute buttons.
+        rect(352, 3, 14, 14, 0xff1a2821);
+        rect(356, 6, 2, 8, 0xffe0dfc5);
+        rect(361, 6, 2, 8, 0xffe0dfc5);
+        rect(330, 3, 14, 14, 0xff1a2821);
+        rect(333, 7, 3, 6, 0xffe0dfc5);
+        rect(336, 6, 2, 8, 0xffe0dfc5);
+        if (muted) {
+            line(339, 6, 343, 13, 0xffff5a4a);
+            line(343, 6, 339, 13, 0xffff5a4a);
+        }
 
         textShadow(hasItem ? "ПРЕДМЕТ: " + level.itemName : "ПРЕДМЕТ: НЕ НАЙДЕН", 8, 32, 7,
                 hasItem ? 0xffa9d987 : 0xffffd36a);
@@ -1069,6 +1257,7 @@ public class GameView extends View {
             rect(54, 22, 372, 1, level.accent);
             textShadow(notice, 61, 40, 8, 0xffffedc9);
         }
+        drawRadar(now);
     }
 
     private void actionButton(int x, int y, int r, int b, String label, boolean active) {
@@ -1092,22 +1281,24 @@ public class GameView extends View {
     }
 
     private void drawInventory() {
-        rect(75, 45, 330, 174, 0xd9000000);
-        rect(82, 49, 316, 166, 0xff78806a);
-        rect(84, 51, 312, 162, 0xff101914);
-        rect(88, 55, 304, 154, 0xff202b24);
-        rect(91, 58, 298, 148, 0xff151e19);
-        text("РЮКЗАК / УРОВЕНЬ " + (levelIndex + 1), 105, 78, 12, 0xfff0e8c9);
-        box(360, 59, 28, 23, 0xff34483b, 0xffaab28e);
-        text("X", 370, 76, 13, 0xfffff0cf);
-        line(101, 86, 379, 86, 0xff7c876c);
+        rect(75, 30, 330, 220, 0xd9000000);
+        rect(82, 34, 316, 212, 0xff78806a);
+        rect(84, 36, 312, 208, 0xff101914);
+        rect(88, 40, 304, 200, 0xff202b24);
+        rect(91, 43, 298, 194, 0xff151e19);
+        text("РЮКЗАК / УРОВЕНЬ " + (levelIndex + 1), 105, 63, 12, 0xfff0e8c9);
+        box(360, 44, 28, 23, 0xff34483b, 0xffaab28e);
+        text("X", 370, 61, 13, 0xfffff0cf);
+        line(101, 71, 379, 71, 0xff7c876c);
 
-        inventorySlot(103, 96, level.itemName, hasItem, "ПРЕДМЕТ УРОВНЯ");
-        inventorySlot(103, 125, "МЕХАНИЗМ", puzzleSolved,
+        inventorySlot(103, 80, level.itemName, hasItem, "ПРЕДМЕТ УРОВНЯ");
+        inventorySlot(103, 106, "МЕХАНИЗМ", puzzleSolved,
                 puzzle.isCode() ? "КОДОВЫЙ ЗАМОК" : puzzle.isValves() ? "ВЕНТИЛИ" : "ПОСЛЕДОВАТЕЛЬНОСТЬ");
-        inventorySlot(103, 154, "ЗАПИСКИ: " + notes, true, "ПОДСКАЗКИ УРОВНЯ");
-        rect(100, 190, 280, 1, 0xff52604e);
-        text("НАЖМИ X ИЛИ КНОПКУ СУМКА, ЧТОБЫ ЗАКРЫТЬ", 104, 205, 7, 0xffd5d9bd);
+        inventorySlot(103, 132, "ЗАПИСКИ: " + notes, true, "ПОДСКАЗКИ УРОВНЯ");
+        inventorySlot(103, 158, "БАТАРЕЯ x" + batteries, batteries > 0, "НАЖМИ — ЗАРЯДИТЬ ФОНАРЬ");
+        inventorySlot(103, 184, "ФАКЕЛ x" + flares, flares > 0, "НАЖМИ — ОТВЛЕЧЬ МОНСТРА");
+        rect(100, 214, 280, 1, 0xff52604e);
+        text("НАЖМИ X ИЛИ КНОПКУ СУМКА, ЧТОБЫ ЗАКРЫТЬ", 104, 231, 7, 0xffd5d9bd);
     }
 
     private void inventorySlot(int x, int y, String name, boolean obtained, String description) {
@@ -1216,6 +1407,13 @@ public class GameView extends View {
     // ---------------- State overlays ----------------
 
     private void drawOverlays(long now) {
+        if (paused && state == ST_PLAY) {
+            rect(0, 0, 480, 270, 0xb0000000);
+            textShadow("ПАУЗА", 200, 110, 20, 0xfff0edcf);
+            bigButton(150, 150, 330, 172, "ПРОДОЛЖИТЬ", 0);
+            bigButton(150, 182, 330, 204, "НАЧАТЬ ЗАНОВО", 0);
+            return;
+        }
         switch (state) {
             case ST_INTRO: {
                 rect(0, 0, 480, 270, 0xe0000000);
@@ -1385,10 +1583,35 @@ public class GameView extends View {
                 return true;
             }
 
+            if (paused) {
+                if (hit(x, y, 150, 150, 330, 172)) {
+                    paused = false;
+                } else if (hit(x, y, 150, 182, 330, 204)) {
+                    restartLevel();
+                }
+                invalidate();
+                return true;
+            }
+            if (hit(x, y, 352, 3, 366, 17)) {
+                paused = true;
+                invalidate();
+                return true;
+            }
+            if (hit(x, y, 330, 3, 344, 17)) {
+                muted = !muted;
+                if (muted) audio.release(); else audio.start(levelIndex);
+                invalidate();
+                return true;
+            }
+
             if (bag) {
-                if (hit(x, y, 360, 59, 388, 82) || hit(x, y, 329, 220, 394, 243)) {
+                if (hit(x, y, 360, 44, 388, 67) || hit(x, y, 329, 220, 394, 243)) {
                     bag = false;
                     say("РЮКЗАК ЗАКРЫТ");
+                } else if (hit(x, y, 103, 158, 377, 182)) {
+                    useBattery();
+                } else if (hit(x, y, 103, 184, 377, 208)) {
+                    useFlare();
                 }
                 invalidate();
                 return true;
@@ -1757,7 +1980,7 @@ public class GameView extends View {
                             0xffd2ad55, 0, 0xd9,
                             0, 31f,
                             Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
-                            new int[]{276, 190}, new int[]{86, 166}, new int[]{348, 140},
+                            new int[]{276, 176}, new int[]{86, 166}, new int[]{348, 140},
                             new int[]{421, 158}, 0),
                     new LevelData(
                             "КОТЕЛЬНАЯ", "НОЧНАЯ СМЕНА 02",
@@ -1791,9 +2014,9 @@ public class GameView extends View {
                             new int[]{0x2c3a33, 0x26332d, 0x33443a, 0x2a3831},
                             new int[]{0x3b5044, 0x46604f, 0x32463b, 0x537059},
                             0xff6ad2a0, 3, 0xe9,
-                            3, 40f,
+                            3, 46f,
                             Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
-                            new int[]{400, 188}, new int[]{80, 150}, new int[]{200, 140},
+                            new int[]{380, 188}, new int[]{260, 160}, new int[]{200, 140},
                             new int[]{430, 90}, 3),
                     new LevelData(
                             "МАШИННЫЙ ЗАЛ", "НОЧНАЯ СМЕНА 05",
@@ -1803,10 +2026,34 @@ public class GameView extends View {
                             new int[]{0x3a2f2c, 0x332a27, 0x443632, 0x382e2b},
                             new int[]{0x503f38, 0x5c4a40, 0x453730, 0x6a5448},
                             0xffff7a3c, 4, 0xec,
-                            1, 44f,
+                            4, 32f,
                             Puzzle.TYPE_VALVES, "", new int[]{3, 1, 2},
                             new int[]{60, 188}, new int[]{240, 160}, new int[]{330, 140},
                             new int[]{430, 130}, 4),
+                    new LevelData(
+                            "КАТАКОМБЫ", "НОЧНАЯ СМЕНА 07",
+                            "КОСТИ В НИШАХ. ТИХО СЛИШКОМ. НУЖЕН КОСТЯНЫЙ КЛЮЧ.",
+                            "КОСТЯНЫЙ КЛЮЧ",
+                            "КОД ВЫЦАРАПАН НА НАДГРОБИИ",
+                            new int[]{0x35322c, 0x2e2b26, 0x3c3831, 0x322f29},
+                            new int[]{0x474236, 0x524c3e, 0x3d392f, 0x5d5747},
+                            0xffd8c89a, 0, 0xee,
+                            0, 42f,
+                            Puzzle.TYPE_CODE, "6420", new int[]{0, 0, 0},
+                            new int[]{300, 170}, new int[]{200, 150}, new int[]{120, 140},
+                            new int[]{430, 158}, 6),
+                    new LevelData(
+                            "ЗАТОПЛЕННЫЙ ПОДВАЛ", "НОЧНАЯ СМЕНА 08",
+                            "ВОДА ПО КОЛЕНО. ДВИЖЕНИЕ МЕДЛЕННЕЕ. НУЖНА РУКОЯТКА.",
+                            "ВЕНТИЛЬНАЯ РУКОЯТКА",
+                            "ЦЕЛЕВОЕ ДАВЛЕНИЕ НА ЩИТКЕ",
+                            new int[]{0x24343a, 0x1f2e34, 0x2a3d44, 0x223238},
+                            new int[]{0x33474e, 0x3d545c, 0x2b3d44, 0x47606a},
+                            0xff6ac8e0, 6, 0xe6,
+                            1, 42f,
+                            Puzzle.TYPE_VALVES, "", new int[]{1, 3, 0},
+                            new int[]{70, 186}, new int[]{180, 150}, new int[]{360, 140},
+                            new int[]{430, 120}, 1),
                     new LevelData(
                             "ЧЕРДАК", "ФИНАЛЬНЫЙ ВЫХОД",
                             "ПОСЛЕДНЯЯ ДВЕРЬ. КОД ИЗ АРХИВА ОТКРОЕТ ЕЁ. БЕГИ.",
@@ -1817,7 +2064,7 @@ public class GameView extends View {
                             0xffd2d2ff, 5, 0xf0,
                             2, 48f,
                             Puzzle.TYPE_CODE, "7259", new int[]{0, 0, 0},
-                            new int[]{240, 188}, new int[]{120, 150}, new int[]{360, 140},
+                            new int[]{240, 176}, new int[]{120, 150}, new int[]{360, 140},
                             new int[]{430, 158}, 5)
             };
         }
@@ -1862,6 +2109,10 @@ public class GameView extends View {
                 visionLit = 130; visionDark = 55; hearRange = 265;
             } else if (kind == 2) { // Watcher: balanced senses
                 visionLit = 175; visionDark = 90; hearRange = 215;
+            } else if (kind == 3) { // Hound: fast, sees well in the dark
+                visionLit = 150; visionDark = 110; hearRange = 180;
+            } else if (kind == 4) { // Weeper: slow but tracks everything
+                visionLit = 190; visionDark = 140; hearRange = 240;
             } else {                // Stalker: sharp eyes
                 visionLit = 205; visionDark = 80; hearRange = 170;
             }
@@ -1877,6 +2128,16 @@ public class GameView extends View {
 
         public float distanceTo(float px, float py) {
             return distTo(px, py);
+        }
+
+        /** Distract the monster with a flare. */
+        public void lure(float lx, float ly) {
+            lastKnownX = lx;
+            lastKnownY = ly;
+            targetX = lx;
+            targetY = ly;
+            state = INVESTIGATE;
+            alert = true;
         }
 
         private float distTo(float tx, float ty) {
@@ -1982,8 +2243,10 @@ public class GameView extends View {
             float gx = tx - x, gy = ty - y;
             float gd = (float) Math.sqrt(gx * gx + gy * gy);
             if (gd > 2) {
-                x += gx / gd * speed * dt;
-                y += gy / gd * speed * dt;
+                float nx = x + gx / gd * speed * dt;
+                float ny = y + gy / gd * speed * dt;
+                if (!blocked(nx, y, 7)) x = nx;
+                if (!blocked(x, ny, 7)) y = ny;
             }
         }
 
