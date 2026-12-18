@@ -1,7 +1,7 @@
 # WALLBANNON2 — один файл GameView.java
 
 Полная версия игры в **одном файле**:
-`app/src/main/java/com/wallbannon2/game/GameView.java` (~3260 строк).
+`app/src/main/java/com/wallbannon2/game/GameView.java` (~3480 строк).
 
 Просто замени им свой старый `GameView.java` с таким же путём и пакетом
 `com.wallbannon2.game`. Никаких других файлов не нужно — звук, уровни,
