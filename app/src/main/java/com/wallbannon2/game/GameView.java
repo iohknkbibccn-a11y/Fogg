@@ -53,7 +53,7 @@ public class GameView extends View {
     private float battery = 100;
     private boolean lamp = true, hiding, bag, running;
     private boolean hasItem, noteFound, puzzleSolved;
-    private long hideEnd, noticeEnd, invulnUntil, hurtFlash, flareUntil;
+    private long hideEnd, noticeEnd, invulnUntil, hurtFlash, flareUntil, itemPickAt;
     private int health = 3, batteries = 1, flares = 1;
     private float flareX, flareY;
     private boolean paused, muted, wasAlert;
@@ -201,7 +201,7 @@ public class GameView extends View {
         hasItem = false; noteFound = false; puzzleSolved = false;
         noise = 0; stepTime = 0; idleBob = 0;
         health = 3; batteries = 1; flares = 1;
-        invulnUntil = 0; hurtFlash = 0; flareUntil = 0; paused = false;
+        invulnUntil = 0; hurtFlash = 0; flareUntil = 0; itemPickAt = 0; paused = false;
         wasAlert = false;
         levelTime = 0;
         monster = new Monster(level, 7219 + index * 131);
@@ -356,6 +356,7 @@ public class GameView extends View {
         long now = SystemClock.uptimeMillis();
         if (!hasItem && dist(px, py, level.itemPos[0], level.itemPos[1]) < 30) {
             hasItem = true;
+            itemPickAt = now;
             audio.sting(0.25f);
             say("ТЫ ВЗЯЛ: " + level.itemName);
             return;
@@ -678,6 +679,13 @@ public class GameView extends View {
         line(142, 219, 156, 219, 0xff6a3a30);
         rect(330, 100, 16, 3, 0xff3a1512);
         line(332, 101, 344, 101, 0xff6a3a30);
+        // Bloody handprints.
+        int[][] hands = {{160, 84}, {370, 110}};
+        for (int i = 0; i < hands.length; i++) {
+            int hx = hands[i][0], hy = hands[i][1];
+            rect(hx, hy, 5, 6, 0xff4a1f1c);
+            for (int f = 0; f < 4; f++) rect(hx + f * 2, hy - 3, 1, 3, 0xff4a1f1c);
+        }
     }
 
     private void drawBigSkull(int x, int y) {
@@ -726,14 +734,18 @@ public class GameView extends View {
         drawWallDetails(now);
         drawBiomeDetails(now);
         drawFlare(now);
+        drawPickupBurst(now);
         drawFog(now);
         drawParticles(now);
         drawMonster(now);
         drawBanana();
+        drawWaterFx(now);
         drawAmbientFx(now);
         drawDarkness(now);
         drawLightGlow(now);
+        drawObjectiveArrow(now);
         drawHurtFlash(now);
+        drawDangerVignette(now);
         drawHUD(now);
         if (bag) drawInventory();
         if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
@@ -842,6 +854,8 @@ public class GameView extends View {
         rect(x - 2, y - 12 - f, 4, 6, level.accent);
         dot(x - 1, y - 14 - f, 0xfffff0c0);
         if ((now / 300) % 2 == 0) dot(x + 5, y - 8, level.accent);
+        dot(x + 2, y - 16 - (int) ((now / 120) % 5), 0x448a8a8a);
+        dot(x - 2, y - 20 - (int) ((now / 150) % 6), 0x338a8a8a);
     }
 
     private void drawDoor(long now) {
@@ -866,6 +880,10 @@ public class GameView extends View {
             for (int i = 0; i < 6; i++) {
                 double a = now / 300.0 + i * Math.PI / 3;
                 dot(256 + (int) (Math.cos(a) * 22), 82 + (int) (Math.sin(a) * 14), 0xffffffff);
+            }
+            for (int i = 0; i < 4; i++) {
+                int py2 = 100 - (int) ((now / 60 + i * 11) % 40);
+                dot(246 + i * 7, py2, level.accent);
             }
             textShadow("ПОРТАЛ", 236, 50, 8, 0xffd8ffe8);
         } else {
@@ -1041,6 +1059,140 @@ public class GameView extends View {
         dot(x + 4, y + 4, level.accent);
     }
 
+    private void drawItem(int x, int y, long now) {
+        float bob = (float) (Math.sin(now / 400.0) * 2);
+        int cx = x, cy = (int) (y + bob);
+        fill(0x22ffffff);
+        g.drawCircle(cx, cy, 13, p);
+        fill((0x18 << 24) | (level.accent & 0x00ffffff));
+        g.drawCircle(cx, cy, 17, p);
+        for (int i = 0; i < 3; i++) {
+            double a = now / 500.0 + i * 2.1;
+            dot(cx + (int) (Math.cos(a) * 14), cy + (int) (Math.sin(a) * 10), level.accent);
+        }
+        switch (levelIndex) {
+            case 0: drawKeySprite(cx, cy, 0xffc89a5a); break;
+            case 1: drawHandleSprite(cx, cy); break;
+            case 2: drawMapSprite(cx, cy); break;
+            case 3: drawCardSprite(cx, cy); break;
+            case 4: drawKeySprite(cx, cy, 0xffb0b8c0); break;
+            case 5: drawBoneKeySprite(cx, cy); break;
+            case 6: drawCrankSprite(cx, cy); break;
+            default: drawKeySprite(cx, cy, 0xffe8c45c); break;
+        }
+    }
+
+    private void drawKeySprite(int cx, int cy, int metal) {
+        rect(cx - 7, cy - 3, 6, 6, metal);
+        rect(cx - 5, cy - 1, 2, 2, 0xff30352c);
+        rect(cx - 1, cy - 1, 9, 2, metal);
+        rect(cx + 5, cy + 1, 2, 3, metal);
+        rect(cx + 2, cy + 1, 2, 2, metal);
+        dot(cx - 6, cy - 2, 0xfffff0c0);
+        dot(cx + 6, cy - 1, 0xfffff0c0);
+    }
+
+    private void drawHandleSprite(int cx, int cy) {
+        fill(0xff8a9078);
+        g.drawCircle(cx, cy, 7, p);
+        fill(0xff2a302a);
+        g.drawCircle(cx, cy, 4, p);
+        line(cx - 7, cy, cx + 7, cy, 0xffc8d0b8);
+        line(cx, cy - 7, cx, cy + 7, 0xffc8d0b8);
+        dot(cx - 1, cy - 1, 0xfffff0c0);
+    }
+
+    private void drawMapSprite(int cx, int cy) {
+        rect(cx - 7, cy - 5, 14, 10, 0xffd8cba0);
+        rect(cx - 7, cy - 5, 14, 1, 0xfffff0d0);
+        line(cx - 2, cy - 5, cx - 2, cy + 5, 0xffa89870);
+        line(cx + 3, cy - 5, cx + 3, cy + 5, 0xffa89870);
+        line(cx - 5, cy - 2, cx - 3, cy + 1, 0xff6a5a40);
+        line(cx + 1, cy + 2, cx + 5, cy - 1, 0xff6a5a40);
+        dot(cx + 4, cy - 3, 0xff9a3931);
+    }
+
+    private void drawCardSprite(int cx, int cy) {
+        rect(cx - 7, cy - 5, 14, 10, 0xff3a5a6a);
+        rect(cx - 6, cy - 4, 12, 8, 0xff6ad2e0);
+        rect(cx - 5, cy - 3, 5, 4, 0xffd8f4ff);
+        rect(cx - 5, cy + 2, 10, 1, 0xff2a4a5a);
+        dot(cx + 4, cy - 3, 0xffffffff);
+    }
+
+    private void drawBoneKeySprite(int cx, int cy) {
+        rect(cx - 6, cy - 2, 12, 3, 0xffd8d0b8);
+        rect(cx - 8, cy - 4, 4, 7, 0xffc8c0a8);
+        dot(cx - 7, cy - 3, 0xff8a8070);
+        dot(cx - 7, cy + 1, 0xff8a8070);
+        rect(cx + 4, cy + 1, 2, 3, 0xffd8d0b8);
+        rect(cx + 1, cy + 1, 2, 2, 0xffd8d0b8);
+        dot(cx - 4, cy - 1, 0xfffff0d0);
+    }
+
+    private void drawCrankSprite(int cx, int cy) {
+        line(cx - 6, cy + 5, cx + 4, cy - 5, 0xff8a9078);
+        rect(cx + 2, cy - 8, 5, 5, 0xffb0b8a8);
+        rect(cx - 9, cy + 3, 5, 5, 0xff6a7160);
+        dot(cx + 4, cy - 6, 0xfffff0c0);
+    }
+
+    private void drawObjectiveArrow(long now) {
+        if (state != ST_PLAY || bag || paused) return;
+        float tx, ty;
+        if (!hasItem) { tx = level.itemPos[0]; ty = level.itemPos[1]; }
+        else if (!puzzleSolved) { tx = level.terminalPos[0]; ty = level.terminalPos[1]; }
+        else { tx = 256; ty = 82; }
+        int bob = (int) (Math.sin(now / 250.0) * 3);
+        int ax = (int) tx - 4, ay = (int) ty - 22 + bob;
+        rect(ax, ay, 8, 3, level.accent);
+        rect(ax + 1, ay + 3, 6, 2, level.accent);
+        rect(ax + 2, ay + 5, 4, 2, level.accent);
+        rect(ax + 3, ay + 7, 2, 2, level.accent);
+        dot(ax + 3, ay - 2, 0xfffff0c0);
+    }
+
+    private void drawPickupBurst(long now) {
+        long passed = now - itemPickAt;
+        if (itemPickAt == 0 || passed > 600) return;
+        int r = 6 + (int) (passed / 40);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1);
+        p.setColor(0x80ffe9a0);
+        g.drawCircle(level.itemPos[0], level.itemPos[1], r, p);
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 6; i++) {
+            double a = i * Math.PI / 3;
+            dot(level.itemPos[0] + (int) (Math.cos(a) * r),
+                    level.itemPos[1] + (int) (Math.sin(a) * r), 0xfffff0c0);
+        }
+    }
+
+    private void drawWaterFx(long now) {
+        if (level.particleKind != 6) return;
+        if (Math.abs(vx) + Math.abs(vy) > 0.1f) {
+            int r = 6 + (int) ((now / 100) % 8);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1);
+            p.setColor(0x664a90a8);
+            g.drawCircle(px, py + 10, r, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        fill(0x1a3a6a90);
+        g.drawCircle(px, py + 12, 10, p);
+    }
+
+    private void drawDangerVignette(long now) {
+        if (state != ST_PLAY) return;
+        float d = monster.distanceTo(px, py);
+        if (d > 110) return;
+        int a = 0x20 + (int) ((1 - d / 110) * 0x40 + Math.sin(now / 150.0) * 0x10);
+        rect(18, 58, 462, 4, (a << 24) | 0x800020);
+        rect(18, 250, 462, 4, (a << 24) | 0x800020);
+        rect(18, 58, 4, 196, (a << 24) | 0x800020);
+        rect(476, 58, 4, 196, (a << 24) | 0x800020);
+    }
+
     private void drawProps(long now) {
         // Hiding locker.
         int lx = level.lockerPos[0], ly = level.lockerPos[1];
@@ -1063,14 +1215,7 @@ public class GameView extends View {
         rect(tx + 15, ty + 23, 4, 4, led);
 
         // Collectible item with a gentle glow.
-        if (!hasItem) {
-            int ix = level.itemPos[0], iy = level.itemPos[1];
-            int pulse = (now / 300) % 2 == 0 ? level.accent : level.wallColor(3);
-            rect(ix, iy, 7, 7, pulse);
-            rect(ix + 2, iy + 2, 3, 3, 0xff30352c);
-            dot(ix + 1, iy + 1, 0xfffff0c0);
-            if ((now / 500) % 2 == 0) dot(ix + 9, iy - 3, level.accent);
-        }
+        if (!hasItem) drawItem(level.itemPos[0], level.itemPos[1], now);
         if (!noteFound) {
             int nx = level.notePos[0], ny = level.notePos[1];
             rect(nx, ny, 12, 9, 0xffc8bea0);
@@ -1457,6 +1602,11 @@ public class GameView extends View {
             rect(x, y, 3, 2, 0xff242b25);
             dot(x + 1, y, 0xff5a5140);
         }
+        if (monster.alert) {
+            int puff = (int) (monster.pulse * 3) % 4;
+            dot((int) monster.x - 14 - puff, (int) monster.y + 12, 0x554a4438);
+            dot((int) monster.x + 12 + puff, (int) monster.y + 12, 0x554a4438);
+        }
         if (hiding) textShadow("ТЫ В УКРЫТИИ — НЕ ШУМИ", 150, 56, 8, 0xffa9d9a1);
         else if (monster.alert && state == ST_PLAY) {
             textShadow("ОПАСНОСТЬ: ОН ЗНАЕТ, ГДЕ ТЫ", 132, 55, 7, 0xffff8a75);
@@ -1527,6 +1677,10 @@ public class GameView extends View {
         rect(374, 11, 88, 6, 0xff343c35);
         rect(375, 12, (int) (86 * clamp(battery / 100, 0, 1)), 4,
                 battery > 25 ? 0xffa4c96b : 0xffe05a49);
+        if (battery < 25 && (now / 300) % 2 == 0) {
+            line(373, 10, 463, 10, 0xffff5a4a);
+            line(373, 18, 463, 18, 0xffff5a4a);
+        }
         for (int i = 0; i < 3; i++) drawHeart(262 + i * 18, 5, i < health);
         // Pause and mute buttons.
         rect(352, 3, 14, 14, 0xff1a2821);
@@ -2669,6 +2823,7 @@ public class GameView extends View {
                     targetX = lastKnownX;
                     targetY = lastKnownY;
                     speed = baseSpeed * (canHear ? 1.3f : 1.12f);
+                    if (d < 60) speed *= 1.25f;
                     break;
                 case SEARCH:
                     targetX = lastKnownX;
@@ -2804,6 +2959,11 @@ public class GameView extends View {
                     && distTo(path[pathIndex * 2], path[pathIndex * 2 + 1]) < 7) {
                 pathIndex++;
             }
+            // String-pulling: skip waypoints when the direct line is clear.
+            while (pathIndex < path.length / 2 - 2
+                    && lineClear(x, y, path[pathIndex * 2 + 2], path[pathIndex * 2 + 3])) {
+                pathIndex++;
+            }
             moveToward(path[pathIndex * 2], path[pathIndex * 2 + 1], speed, dt);
             checkStuck(now);
         }
@@ -2819,8 +2979,14 @@ public class GameView extends View {
                 path = null;
                 nextPathAt = 0;
                 stuckAt = now;
-                moveToward(x + (rng.nextFloat() - 0.5f) * 40,
-                        y + (rng.nextFloat() - 0.5f) * 40, 20, 0.2f);
+                int[][] esc = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (int[] d : esc) {
+                    float ex = x + d[0] * 24, ey = y + d[1] * 24;
+                    if (!blocked(ex, ey, 7)) {
+                        moveToward(ex, ey, 26, 0.3f);
+                        break;
+                    }
+                }
             }
         }
 
