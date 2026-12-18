@@ -56,7 +56,7 @@ public class GameView extends View {
     private long hideEnd, noticeEnd, invulnUntil, hurtFlash, flareUntil;
     private int health = 3, batteries = 1, flares = 1;
     private float flareX, flareY;
-    private boolean paused, muted;
+    private boolean paused, muted, wasAlert;
     private String notice = "";
 
     // World objects.
@@ -202,6 +202,7 @@ public class GameView extends View {
         noise = 0; stepTime = 0; idleBob = 0;
         health = 3; batteries = 1; flares = 1;
         invulnUntil = 0; hurtFlash = 0; flareUntil = 0; paused = false;
+        wasAlert = false;
         levelTime = 0;
         monster = new Monster(level, 7219 + index * 131);
         puzzle = new Puzzle(level);
@@ -308,7 +309,7 @@ public class GameView extends View {
             noise = running ? 1 : 0.25f;
             long stepGap = running ? 285 : 465;
             if (now >= nextFootstepAt) {
-                if (!bag && !hiding) audio.footstep(running);
+                if (!bag && !hiding) audio.footstep(running, level.particleKind == 6);
                 nextFootstepAt = now + stepGap;
             }
         } else {
@@ -332,6 +333,8 @@ public class GameView extends View {
         boolean caught = monster.update(dt, now, px, py, noise, lit, hiding || bag
                 || (puzzle != null && puzzle.active));
         if (caught) hurt(now);
+        if (monster.alert && !wasAlert) audio.alert();
+        wasAlert = monster.alert;
 
         float md = monster.distanceTo(px, py);
         if (md < 140 && !hiding) {
@@ -474,6 +477,77 @@ public class GameView extends View {
             dot(rx + (int) (monster.x / 480f * rw), ry + (int) ((monster.y - 58) / 196f * rh), 0xffff5a4a);
         }
         dot(rx + (int) (px / 480f * rw), ry + (int) ((py - 58) / 196f * rh), 0xffffffff);
+    }
+
+    private void drawBiomeDetails(long now) {
+        switch (levelIndex) {
+            case 0: // Basement: rusty pipe and a blinking bulb.
+                rect(150, 58, 3, 40, 0xff5a4a34);
+                rect(148, 96, 7, 4, 0xff6a5a40);
+                dot(151, 100, (now / 400) % 2 == 0 ? 0xffffd36a : 0xff6a5a40);
+                break;
+            case 1: // Boiler room: pressure gauges with needles.
+                for (int i = 0; i < 2; i++) {
+                    int gx = 180 + i * 140;
+                    fill(0xffd8d0b8);
+                    g.drawCircle(gx, 80, 8, p);
+                    fill(0xff2a241c);
+                    g.drawCircle(gx, 80, 6, p);
+                    double a = -2.2 + Math.sin(now / 700.0 + i) * 0.4 + 1.2;
+                    line(gx, 80, gx + (int) (Math.cos(a) * 5), 80 + (int) (Math.sin(a) * 5), 0xffd24c3f);
+                }
+                break;
+            case 2: // Archive: scattered papers.
+                for (int i = 0; i < 6; i++) {
+                    int px2 = 60 + (i * 73) % 360;
+                    int py2 = 100 + (i * 41) % 80;
+                    rect(px2, py2, 8, 5, 0xffb1a98b);
+                    rect(px2 + 1, py2 + 1, 5, 1, 0xff4b5145);
+                }
+                break;
+            case 3: // Laboratory: glowing flasks and bio hazard sign.
+                for (int i = 0; i < 3; i++) {
+                    int tx = 200 + i * 40;
+                    int glow = (now / 300 + i) % 2 == 0 ? 0xff6ad2a0 : 0xff3a7a5a;
+                    rect(tx, 70, 8, 14, 0xff16241c);
+                    rect(tx + 2, 74, 4, 8, glow);
+                    dot(tx + 3, 72, 0xffd8ffe8);
+                }
+                text("BIO", 380, 70, 6, 0xff6ad2a0);
+                break;
+            case 4: // Machine hall: hot grate with sparks.
+                rect(180, 200, 40, 6, 0xff2a1a12);
+                for (int i = 0; i < 8; i++) rect(182 + i * 5, 201, 3, 4, 0xff7a2f14);
+                if ((now / 200) % 2 == 0) {
+                    dot(190 + (int) ((now / 100) % 20), 196, 0xffffa04a);
+                    dot(210 + (int) ((now / 130) % 14), 194, 0xffffd36a);
+                }
+                break;
+            case 5: // Catacombs: wall niches with skulls.
+                for (int i = 0; i < 3; i++) {
+                    int nx = 180 + i * 70;
+                    rect(nx, 110, 24, 18, 0xff14100e);
+                    drawSkull(nx + 8, 116);
+                    rect(nx, 110, 24, 2, level.wallColor(1));
+                }
+                break;
+            case 6: // Flooded basement: water line and moving reflections.
+                rect(18, 150, 444, 2, 0x553a6a90);
+                rect(18, 152, 444, 1, 0x332a4a70);
+                for (int i = 0; i < 5; i++) {
+                    int wx = 40 + i * 90 + (int) (Math.sin(now / 500.0 + i) * 4);
+                    line(wx, 154, wx + 12, 154, 0x554a90a8);
+                }
+                break;
+            default: // Attic: roof beams and moonlight.
+                for (int i = 0; i < 3; i++) {
+                    rect(60 + i * 150, 58, 8, 130, 0xff2a2a36);
+                    rect(60 + i * 150, 58, 8, 3, 0xff4a4a5a);
+                }
+                fill(0x0c9ab0d8);
+                g.drawCircle(145, 75, 26, p);
+                break;
+        }
     }
 
     private void drawFlare(long now) {
@@ -650,6 +724,7 @@ public class GameView extends View {
         drawProps(now);
         drawGrimeAndDecals(now);
         drawWallDetails(now);
+        drawBiomeDetails(now);
         drawFlare(now);
         drawFog(now);
         drawParticles(now);
@@ -1474,10 +1549,10 @@ public class GameView extends View {
                 : !puzzleSolved ? "ЦЕЛЬ: РАЗБЛОКИРОВАТЬ МЕХАНИЗМ" : "ЦЕЛЬ: ВОЙТИ В ПОРТАЛ";
         textShadow(objective, 196, 43, 7, level.accent);
 
-        rect(0, 214, 480, 56, 0x4908100d);
+        rect(0, 214, 480, 56, 0x3308100d);
         rect(0, 214, 480, 1, level.wallColor(3));
 
-        fill(0x9c070d0b);
+        fill(0x6c070d0b);
         g.drawCircle(54, 240, 25, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
@@ -1512,15 +1587,15 @@ public class GameView extends View {
     }
 
     private void actionButton(int x, int y, int r, int b, String label, boolean active) {
-        rect(x + 1, y + 2, r - x, b - y, 0xff070b09);
-        rect(x, y, r - x, b - y, active ? 0xff66885c : 0xff1a2821);
-        rect(x + 2, y + 2, r - x - 4, b - y - 4, active ? 0xff405c42 : 0xff34483c);
+        rect(x + 1, y + 2, r - x, b - y, 0x66070b09);
+        rect(x, y, r - x, b - y, active ? 0xaa66885c : 0x801a2821);
+        rect(x + 2, y + 2, r - x - 4, b - y - 4, active ? 0xaa405c42 : 0x8034483c);
         line(x + 3, y + 3, r - 4, y + 3, 0xffa0aa86);
         line(x + 3, b - 4, r - 4, b - 4, 0xff18231d);
         int size = label.length() > 7 ? 7 : 9;
         p.setTextSize(size * 1.2f);
         float width = p.measureText(label);
-        text(label, (int) (x + ((r - x) - width) / 2), y + 16, size, 0xfffff1d5);
+        textShadow(label, (int) (x + ((r - x) - width) / 2), y + 16, size, 0xfffff1d5);
     }
 
     private void button(int x, int y, int w, int h, String label) {
@@ -1991,9 +2066,12 @@ public class GameView extends View {
         private static final int RATE = 22050;
 
         private AudioTrack ambience;
-        private AudioTrack footstepTrack;
+        private AudioTrack[] footstepTracks;
+        private AudioTrack splashTrack;
+        private AudioTrack alertTrack;
         private AudioTrack heartbeatTrack;
         private AudioTrack stingTrack;
+        private int footstepIndex = 0;
 
         private long nextHeartbeatAt = 0;
         private int currentMood = -1;
@@ -2010,7 +2088,13 @@ public class GameView extends View {
                     } catch (Throwable ignored) { }
                 }
             }
-            if (footstepTrack == null) footstepTrack = buildFootstep();
+            if (footstepTracks == null) {
+                footstepTracks = new AudioTrack[]{
+                        buildFootstep(31415, 72), buildFootstep(27182, 66), buildFootstep(16180, 80)
+                };
+            }
+            if (splashTrack == null) splashTrack = buildSplash();
+            if (alertTrack == null) alertTrack = buildAlert();
             if (heartbeatTrack == null) heartbeatTrack = buildHeartbeat();
             if (stingTrack == null) stingTrack = buildSting();
         }
@@ -2018,8 +2102,14 @@ public class GameView extends View {
         /** Stops and releases every track. Safe to call many times. */
         public synchronized void release() {
             releaseAmbience();
-            releaseTrack(footstepTrack);
-            footstepTrack = null;
+            if (footstepTracks != null) {
+                for (AudioTrack t : footstepTracks) releaseTrack(t);
+                footstepTracks = null;
+            }
+            releaseTrack(splashTrack);
+            splashTrack = null;
+            releaseTrack(alertTrack);
+            alertTrack = null;
             releaseTrack(heartbeatTrack);
             heartbeatTrack = null;
             releaseTrack(stingTrack);
@@ -2077,21 +2167,74 @@ public class GameView extends View {
         }
 
         /** Single footstep, replayed from the header on every step. */
-        private AudioTrack buildFootstep() {
+        private AudioTrack buildFootstep(int seed, double baseFreq) {
             try {
-                short[] step = new short[RATE / 7];
-                Random stepNoise = new Random(31415);
-                for (int i = 0; i < step.length; i++) {
+                int length = RATE / 6;
+                short[] step = new short[length];
+                Random noise = new Random(seed);
+                double phase = noise.nextDouble() * 6.28;
+                for (int i = 0; i < length; i++) {
                     double t = i / (double) RATE;
-                    double env = Math.exp(-t * 34.0);
-                    double low = Math.sin(2 * Math.PI * (72.0 - 18.0 * t) * t) * 0.34;
-                    double grit = (stepNoise.nextDouble() - 0.5) * 0.30;
-                    step[i] = (short) (Math.max(-1, Math.min(1, (low + grit) * env)) * 15000);
+                    double env = Math.exp(-t * 30.0);
+                    double thump = Math.sin(2 * Math.PI * (baseFreq - 20 * t) * t + phase) * 0.5;
+                    double crunchEnv = Math.exp(-t * 55.0);
+                    double crunch = (noise.nextDouble() - 0.5) * 0.55 * crunchEnv;
+                    double grit = Math.sin(2 * Math.PI * 1400 * t)
+                            * (noise.nextDouble() - 0.5) * 0.12 * crunchEnv;
+                    double tail = Math.sin(2 * Math.PI * 120 * t) * Math.exp(-t * 12.0) * 0.08;
+                    step[i] = (short) (Math.max(-1, Math.min(1,
+                            thump * env + crunch + grit + tail)) * 16000);
                 }
-                AudioTrack track = newTrack(step.length * 2);
+                AudioTrack track = newTrack(length * 2);
                 if (track == null) return null;
                 track.write(step, 0, step.length);
-                track.setVolume(0.48f);
+                track.setVolume(0.5f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private AudioTrack buildSplash() {
+            try {
+                int length = RATE / 4;
+                short[] splash = new short[length];
+                Random noise = new Random(999);
+                for (int i = 0; i < length; i++) {
+                    double t = i / (double) RATE;
+                    double env = Math.exp(-t * 16.0);
+                    double water = (noise.nextDouble() - 0.5) * 0.5 * env;
+                    double bloop = Math.sin(2 * Math.PI * (500 - 300 * t) * t)
+                            * 0.25 * Math.exp(-t * 25.0);
+                    splash[i] = (short) (Math.max(-1, Math.min(1, water + bloop)) * 14000);
+                }
+                AudioTrack track = newTrack(length * 2);
+                if (track == null) return null;
+                track.write(splash, 0, splash.length);
+                track.setVolume(0.45f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private AudioTrack buildAlert() {
+            try {
+                int length = RATE / 2;
+                short[] growl = new short[length];
+                Random noise = new Random(31337);
+                for (int i = 0; i < length; i++) {
+                    double t = i / (double) RATE;
+                    double env = Math.min(1, t * 8) * Math.exp(-t * 3.5);
+                    double sound = Math.sin(2 * Math.PI * (70 - 25 * t) * t) * 0.4
+                            + Math.sin(2 * Math.PI * 105 * t) * 0.2
+                            + (noise.nextDouble() - 0.5) * 0.25;
+                    growl[i] = (short) (Math.max(-1, Math.min(1, sound * env)) * 18000);
+                }
+                AudioTrack track = newTrack(length * 2);
+                if (track == null) return null;
+                track.write(growl, 0, growl.length);
+                track.setVolume(0.5f);
                 return track;
             } catch (Throwable ignored) {
                 return null;
@@ -2158,14 +2301,33 @@ public class GameView extends View {
         }
 
         /** Plays a footstep from the beginning. */
-        public synchronized void footstep(boolean sprint) {
-            if (footstepTrack == null) return;
+        public synchronized void footstep(boolean sprint, boolean water) {
+            AudioTrack track = null;
+            if (water && splashTrack != null) {
+                track = splashTrack;
+            } else if (footstepTracks != null && footstepTracks.length > 0) {
+                track = footstepTracks[footstepIndex % footstepTracks.length];
+                footstepIndex++;
+            }
+            if (track == null) return;
             try {
-                footstepTrack.pause();
-                footstepTrack.flush();
-                footstepTrack.setPlaybackHeadPosition(0);
-                footstepTrack.setVolume(sprint ? 0.70f : 0.42f);
-                footstepTrack.play();
+                track.pause();
+                track.flush();
+                track.setPlaybackHeadPosition(0);
+                track.setVolume((sprint ? 0.70f : 0.42f) * (0.9f + (footstepIndex % 3) * 0.08f));
+                track.play();
+            } catch (Throwable ignored) { }
+        }
+
+        /** Low growl played when the monster first spots the player. */
+        public synchronized void alert() {
+            if (alertTrack == null) return;
+            try {
+                alertTrack.pause();
+                alertTrack.flush();
+                alertTrack.setPlaybackHeadPosition(0);
+                alertTrack.setVolume(0.5f);
+                alertTrack.play();
             } catch (Throwable ignored) { }
         }
 
@@ -2403,6 +2565,14 @@ public class GameView extends View {
         private float lastKnownX, lastKnownY;
         private float lostSight, searchTimer, wanderTimer;
         private long nextWanderAt;
+        private float[] path;
+        private int pathIndex;
+        private long nextPathAt;
+        private float pathTargetX = -999, pathTargetY = -999;
+        private float stuckX = -999, stuckY = -999;
+        private long stuckAt;
+        private static final int CELL = 16, COLS = 30, ROWS = 17;
+        private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
         public Monster(LevelData level, long seed) {
             this.kind = level.monsterKind;
@@ -2464,7 +2634,7 @@ public class GameView extends View {
                 }
                 alert = state != WANDER;
                 wanderStep(dt, now);
-                moveToward(targetX, targetY, baseSpeed * 0.3f, dt);
+                navigateTo(targetX, targetY, baseSpeed * 0.3f, dt, now);
                 return false;
             }
 
@@ -2524,12 +2694,134 @@ public class GameView extends View {
                     break;
             }
             alert = state != WANDER;
-            moveToward(targetX, targetY, speed, dt);
+            navigateTo(targetX, targetY, speed, dt, now);
             x = clamp(x, 25, 455);
             y = clamp(y, 67, 196);
 
             if (d < 14) return true;
             return state == CHASE && d < 22 && canHear;
+        }
+
+        private static int cellIndex(float x, float y) {
+            int cx = Math.max(0, Math.min(COLS - 1, (int) (x / CELL)));
+            int cy = Math.max(0, Math.min(ROWS - 1, (int) (y / CELL)));
+            return cy * COLS + cx;
+        }
+
+        private static boolean cellFree(int cx, int cy) {
+            float x = cx * CELL + CELL / 2f;
+            float y = cy * CELL + CELL / 2f;
+            if (x < 30 || x > 450 || y < 70 || y > 192) return false;
+            return !blocked(x, y, 7);
+        }
+
+        private static boolean lineClear(float x1, float y1, float x2, float y2) {
+            float dx = x2 - x1, dy = y2 - y1;
+            float d = (float) Math.sqrt(dx * dx + dy * dy);
+            int steps = (int) (d / 8) + 1;
+            for (int i = 1; i <= steps; i++) {
+                float t = i / (float) steps;
+                if (blocked(x1 + dx * t, y1 + dy * t, 7)) return false;
+            }
+            return true;
+        }
+
+        /** BFS over the room grid; returns waypoints or null when unreachable. */
+        private float[] findPath(float sx, float sy, float tx, float ty) {
+            int start = cellIndex(sx, sy);
+            int goal = cellIndex(tx, ty);
+            if (!cellFree(goal % COLS, goal / COLS)) {
+                int gcx = goal % COLS, gcy = goal / COLS;
+                goal = -1;
+                for (int r = 1; r <= 3 && goal < 0; r++) {
+                    for (int dy = -r; dy <= r && goal < 0; dy++) {
+                        for (int dx = -r; dx <= r; dx++) {
+                            int nx = gcx + dx, ny = gcy + dy;
+                            if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+                            if (cellFree(nx, ny)) {
+                                goal = ny * COLS + nx;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (goal < 0) return null;
+            }
+            int[] prev = new int[COLS * ROWS];
+            java.util.Arrays.fill(prev, -2);
+            int[] queue = new int[COLS * ROWS];
+            int qh = 0, qt = 0;
+            prev[start] = -1;
+            queue[qt++] = start;
+            while (qh < qt) {
+                int cur = queue[qh++];
+                if (cur == goal) break;
+                int cx = cur % COLS, cy = cur / COLS;
+                for (int[] d : DIRS) {
+                    int nx = cx + d[0], ny = cy + d[1];
+                    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+                    int ni = ny * COLS + nx;
+                    if (prev[ni] != -2 || !cellFree(nx, ny)) continue;
+                    prev[ni] = cur;
+                    queue[qt++] = ni;
+                }
+            }
+            if (prev[goal] == -2) return null;
+            int[] rev = new int[COLS * ROWS];
+            int n = 0;
+            for (int cur = goal; cur != -1; cur = prev[cur]) rev[n++] = cur;
+            float[] result = new float[n * 2 + 2];
+            int k = 0;
+            for (int i = n - 1; i >= 0; i--) {
+                int cell = rev[i];
+                result[k++] = (cell % COLS) * CELL + CELL / 2f;
+                result[k++] = (cell / COLS) * CELL + CELL / 2f;
+            }
+            result[k++] = tx;
+            result[k++] = ty;
+            return result;
+        }
+
+        private void navigateTo(float tx, float ty, float speed, float dt, long now) {
+            if (lineClear(x, y, tx, ty)) {
+                path = null;
+                moveToward(tx, ty, speed, dt);
+                checkStuck(now);
+                return;
+            }
+            if (path == null || now >= nextPathAt || distTo(pathTargetX, pathTargetY) > 32) {
+                path = findPath(x, y, tx, ty);
+                pathIndex = 0;
+                pathTargetX = tx;
+                pathTargetY = ty;
+                nextPathAt = now + 450;
+            }
+            if (path == null) {
+                moveToward(tx, ty, speed, dt);
+                return;
+            }
+            while (pathIndex < path.length / 2 - 1
+                    && distTo(path[pathIndex * 2], path[pathIndex * 2 + 1]) < 7) {
+                pathIndex++;
+            }
+            moveToward(path[pathIndex * 2], path[pathIndex * 2 + 1], speed, dt);
+            checkStuck(now);
+        }
+
+        private void checkStuck(long now) {
+            if (stuckX < -100) {
+                stuckX = x; stuckY = y; stuckAt = now;
+                return;
+            }
+            if (distTo(stuckX, stuckY) > 4) {
+                stuckX = x; stuckY = y; stuckAt = now;
+            } else if (now - stuckAt > 1000) {
+                path = null;
+                nextPathAt = 0;
+                stuckAt = now;
+                moveToward(x + (rng.nextFloat() - 0.5f) * 40,
+                        y + (rng.nextFloat() - 0.5f) * 40, 20, 0.2f);
+            }
         }
 
         private void wanderStep(float dt, long now) {
