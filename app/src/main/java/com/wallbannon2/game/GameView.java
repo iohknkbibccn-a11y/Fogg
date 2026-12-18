@@ -1453,7 +1453,7 @@ public class GameView extends View {
                 short[] samples = new short[RATE * seconds];
                 Random wave = new Random(90210 + mood * 77);
                 double root = 55.0 * Math.pow(2.0, (mood % 6) / 12.0);
-                double volume = 0.20f + 0.02f * (mood % 3);
+                float volume = 0.20f + 0.02f * (mood % 3);
                 for (int i = 0; i < samples.length; i++) {
                     double t = i / (double) RATE;
                     double fade = 0.72 + 0.28 * Math.sin(2.0 * Math.PI * t / seconds);
