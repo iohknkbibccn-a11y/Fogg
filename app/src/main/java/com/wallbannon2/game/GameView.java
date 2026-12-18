@@ -495,17 +495,17 @@ public class GameView extends View {
                 rect(148, 96, 7, 4, 0xff6a5a40);
                 dot(151, 100, (now / 400) % 2 == 0 ? 0xffffd36a : 0xff6a5a40);
                 drawCrateSingle(380, 180);
-                drawBarrel(200, 120);
+                drawBarrel(230, 120);
                 break;
             case 1: // Boiler room: pressure gauges with needles.
                 for (int i = 0; i < 2; i++) {
-                    int gx = 180 + i * 140;
+                    int gx = 180 + i * 120;
                     fill(0xffd8d0b8);
-                    g.drawCircle(gx, 80, 8, p);
+                    g.drawCircle(gx, 100, 8, p);
                     fill(0xff2a241c);
-                    g.drawCircle(gx, 80, 6, p);
+                    g.drawCircle(gx, 100, 6, p);
                     double a = -2.2 + Math.sin(now / 700.0 + i) * 0.4 + 1.2;
-                    line(gx, 80, gx + (int) (Math.cos(a) * 5), 80 + (int) (Math.sin(a) * 5), 0xffd24c3f);
+                    line(gx, 100, gx + (int) (Math.cos(a) * 5), 100 + (int) (Math.sin(a) * 5), 0xffd24c3f);
                 }
                 drawBarrel(250, 170);
                 drawCrateSingle(100, 120);
@@ -521,11 +521,11 @@ public class GameView extends View {
                 break;
             case 3: // Laboratory: glowing flasks and bio hazard sign.
                 for (int i = 0; i < 3; i++) {
-                    int tx = 200 + i * 40;
+                    int tx = 60 + i * 40;
                     int glow = (now / 300 + i) % 2 == 0 ? 0xff6ad2a0 : 0xff3a7a5a;
-                    rect(tx, 70, 8, 14, 0xff16241c);
-                    rect(tx + 2, 74, 4, 8, glow);
-                    dot(tx + 3, 72, 0xffd8ffe8);
+                    rect(tx, 100, 8, 14, 0xff16241c);
+                    rect(tx + 2, 104, 4, 8, glow);
+                    dot(tx + 3, 102, 0xffd8ffe8);
                 }
                 text("BIO", 380, 70, 6, 0xff6ad2a0);
                 drawBarrel(250, 170);
@@ -541,7 +541,7 @@ public class GameView extends View {
                 break;
             case 5: // Catacombs: wall niches with skulls.
                 for (int i = 0; i < 3; i++) {
-                    int nx = 180 + i * 70;
+                    int nx = 180 + i * 90;
                     rect(nx, 110, 24, 18, 0xff14100e);
                     drawSkull(nx + 8, 116);
                     rect(nx, 110, 24, 2, level.wallColor(1));
@@ -571,8 +571,85 @@ public class GameView extends View {
                 }
                 fill(0x0c9ab0d8);
                 g.drawCircle(145, 75, 26, p);
+                rect(320, 62, 50, 30, 0xff14141c);
+                rect(322, 64, 46, 26, 0xff2a3a4a);
+                fill(0xff8a3a2a);
+                g.drawCircle(345, 76, 8, p);
+                fill(0xffc86a4a);
+                g.drawCircle(345, 76, 5, p);
+                line(345, 64, 345, 90, 0xff14141c);
+                line(322, 77, 368, 77, 0xff14141c);
                 drawCrateSingle(120, 170);
-                drawBarrel(400, 170);
+                drawBarrel(430, 170);
+                break;
+        }
+    }
+
+    private void drawCreepyDecals(long now) {
+        switch (levelIndex) {
+            case 0: // A rat scurrying across the floor.
+                int rx = 30 + (int) ((now / 30) % 400);
+                int ry = 200 + (int) (Math.sin(now / 200.0) * 4);
+                rect(rx, ry, 6, 3, 0xff1a1612);
+                dot(rx + 6, ry + 1, 0xff1a1612);
+                dot(rx + 7, ry, 0xffff5a4a);
+                line(rx - 3, ry + 1, rx, ry + 1, 0xff3a3028);
+                break;
+            case 1: // Rust streaks from the ceiling pipes.
+                for (int i = 0; i < 4; i++) {
+                    int sx = 60 + i * 100;
+                    rect(sx, 60, 1, 10 + (i % 3) * 6, 0xff5a3a24);
+                    dot(sx, 72 + (i % 3) * 6, 0xff7a4a2a);
+                }
+                break;
+            case 2: // Whispers on the archive wall.
+                if ((now / 900) % 3 == 0) text("ТИХО...", 200, 140, 6, 0xff6a6278);
+                if ((now / 1300) % 4 == 0) text("ОН СЛЫШИТ", 300, 160, 6, 0xff6a6278);
+                // Crawling bugs.
+                for (int i = 0; i < 5; i++) {
+                    int bx = 40 + (i * 83 + (int) (now / 120)) % 390;
+                    int by = 90 + (i * 37) % 90;
+                    dot(bx, by, 0xff14100e);
+                    dot(bx + 1, by - 1, 0xff14100e);
+                    dot(bx + 1, by + 1, 0xff14100e);
+                }
+                break;
+            case 3: // Green ichor dripping from the ceiling.
+                for (int i = 0; i < 3; i++) {
+                    int dx = 120 + i * 110;
+                    int fall = (int) ((now / 90 + i * 11) % 50);
+                    rect(dx, 58, 2, 4, 0xff3a7a5a);
+                    if (fall < 40) {
+                        rect(dx, 62 + fall, 1, 4, 0xff6ad2a0);
+                        dot(dx, 62 + fall + 4, 0xffd8ffe8);
+                    }
+                }
+                break;
+            case 4: // Heat shimmer and embers near the grate.
+                for (int i = 0; i < 4; i++) {
+                    int ex = 180 + (i * 11 + (int) (now / 150)) % 40;
+                    dot(ex, 196 - (int) ((now / 100 + i * 7) % 20), 0xffffa04a);
+                }
+                break;
+            case 5: // Bone dust and a whisper in the catacombs.
+                for (int i = 0; i < 6; i++) {
+                    int bx = 60 + (i * 71 + (int) (now / 200)) % 350;
+                    int by = 100 + (i * 29) % 80;
+                    dot(bx, by, 0xffc8c0a8);
+                }
+                if ((now / 1100) % 3 == 0) text("КОСТИ...", 200, 140, 6, 0xff8a8070);
+                break;
+            case 6: // A shadow swimming under the water.
+                int fx = 40 + (int) ((now / 40) % 380);
+                rect(fx, 176, 14, 4, 0xff1a2a30);
+                dot(fx + 14, 177, 0xff1a2a30);
+                line(fx - 4, 178, fx, 178, 0xff1a2a30);
+                break;
+            default: // Fresh scratches on the attic walls.
+                for (int i = 0; i < 4; i++) {
+                    line(360 + i * 4, 110, 354 + i * 4, 126, 0xff5a2420);
+                    line(100 + i * 4, 110, 94 + i * 4, 126, 0xff5a2420);
+                }
                 break;
         }
     }
@@ -732,6 +809,8 @@ public class GameView extends View {
         // Graffiti and a blood trail towards the exit.
         text("БЕГИ", 300, 100, 7, 0xff5a2420);
         text("ОН ТУТ", 60, 170, 6, 0xff4a1f1c);
+        text("НЕ ВЕРЬ", 200, 140, 6, 0xff4a1f1c);
+        text("007", 420, 140, 6, 0xff5a2420);
         for (int i = 0; i < 6; i++) {
             dot(250 + (i % 2) * 3, 180 - i * 12, 0xff4a1f1c);
         }
@@ -752,6 +831,121 @@ public class GameView extends View {
         dot(x + 18, y + 10, 0xffff5a4a);
         rect(x + 12, y + 15, 4, 3, 0xff1a1612);
         for (int i = 0; i < 4; i++) rect(x + 6 + i * 5, y + 19, 2, 4, 0xff1a1612);
+    }
+
+    private void drawCeilingStains(long now) {
+        for (int i = 0; i < 6; i++) {
+            int sx = 40 + i * 74;
+            int sw = 18 + (i * 11) % 20;
+            rect(sx, 44, sw, 3, 0x22000000);
+            rect(sx + 3, 47, sw - 6, 2, 0x1a000000);
+            dot(sx + sw / 2, 49, 0x14000000);
+        }
+        switch (levelIndex) {
+            case 0:
+                for (int i = 0; i < 4; i++) {
+                    int dx = 60 + i * 110;
+                    rect(dx, 50, 2, 8 + (i % 3) * 4, 0x33241a12);
+                    if ((now / 400 + i) % 4 == 0) dot(dx, 58 + (i % 3) * 4, 0xff6a5a3a);
+                }
+                break;
+            case 1:
+                for (int i = 0; i < 5; i++) {
+                    int rx = 50 + i * 88;
+                    line(rx, 46, rx + 2, 60, 0xff6a3a1a);
+                    line(rx + 2, 60, rx + 1, 62, 0xff8a4a1a);
+                    dot(rx + 1, 62, 0xff8a4a1a);
+                }
+                break;
+            case 2:
+                for (int i = 0; i < 7; i++) {
+                    int mx = 36 + i * 62;
+                    dot(mx, 46 + (i % 3) * 3, 0x22343a2a);
+                    dot(mx + 2, 48 + (i % 3) * 3, 0x1a2a1a1a);
+                    dot(mx + 1, 50 + (i % 2) * 2, 0x141a141a);
+                }
+                break;
+            case 3:
+                for (int i = 0; i < 4; i++) {
+                    int cx = 70 + i * 100;
+                    line(cx, 44, cx + 6, 52, 0xff2a4a2a);
+                    line(cx + 6, 52, cx + 3, 60, 0xff2a4a2a);
+                    if ((now / 500 + i) % 3 == 0) dot(cx + 3, 60, level.accent);
+                }
+                break;
+            case 4:
+                for (int i = 0; i < 5; i++) {
+                    int hx = 46 + i * 92;
+                    rect(hx, 46, 10, 2, 0x1a0f08);
+                    if ((now / 300 + i) % 5 == 0) dot(hx + 5, 48, 0xff7a2f14);
+                }
+                break;
+            case 5:
+                for (int i = 0; i < 6; i++) {
+                    int rx = 40 + i * 76;
+                    line(rx, 42, rx + 3, 56, 0xff1c1a12);
+                    line(rx + 3, 56, rx + 1, 62, 0xff1c1a12);
+                    dot(rx + 1, 62, 0xff2a2418);
+                }
+                break;
+            case 6:
+                for (int i = 0; i < 5; i++) {
+                    int wx = 50 + i * 90;
+                    rect(wx, 56, 24, 2, 0x22343a44);
+                    if ((now / 600 + i) % 3 == 0) line(wx + 4, 58, wx + 20, 58, 0x334a5a6a);
+                }
+                break;
+            default:
+                for (int i = 0; i < 5; i++) {
+                    int tx = 44 + i * 94;
+                    line(tx, 44, tx + 8, 50, 0xff3a3a34);
+                    line(tx + 8, 50, tx + 4, 58, 0xff3a3a34);
+                    line(tx + 4, 58, tx + 10, 62, 0xff3a3a34);
+                }
+                if ((now / 900) % 4 == 0) {
+                    dot(250, 46, 0xffd8e0ff);
+                    dot(252, 48, 0x88d8e0ff);
+                }
+                break;
+        }
+    }
+
+    private void drawTrails(long now) {
+        int drag = 0xff3a1414;
+        int dragDark = 0x661a0a0a;
+        for (int i = 0; i < 16; i++) {
+            int tx = 70 + i * 22;
+            int ty = 236 - (i % 4) * 6;
+            rect(tx, ty, 5, 2, dragDark);
+            if (i % 3 == 0) rect(tx + 1, ty - 1, 2, 1, drag);
+        }
+        int[][] prints = {{96, 74}, {388, 70}, {120, 206}, {360, 214}};
+        for (int i = 0; i < prints.length; i++) {
+            int px = prints[i][0], py = prints[i][1];
+            rect(px, py, 4, 5, dragDark);
+            for (int f = 0; f < 4; f++) dot(px + f, py - 2 - (f % 2), dragDark);
+            dot(px - 1, py + 2, dragDark);
+        }
+        for (int i = 0; i < 4; i++) {
+            int tx = 276 + i * 7;
+            line(tx, 96, tx, 104, 0xff2a2418);
+        }
+        line(274, 100, 304, 100, 0xff2a2418);
+        for (int i = 0; i < 3; i++) {
+            line(280 + i * 9, 110, 284 + i * 9, 116, 0x221a140e);
+        }
+        if (levelIndex == 5 || levelIndex == 7) {
+            for (int i = 0; i < 10; i++) {
+                int bx = 90 + i * 30;
+                int by = 224 - (i % 3) * 9;
+                line(bx, by, bx + 4, by + 2, 0xffc8c0a8);
+                dot(bx + 4, by + 2, 0xfff0e8d0);
+            }
+        }
+        if ((now / 800) % 6 == 0) {
+            dot(150, 232, drag);
+            dot(151, 232, dragDark);
+        }
     }
 
     private void drawFog(long now) {
@@ -799,6 +993,9 @@ public class GameView extends View {
         drawGrimeAndDecals(now);
         drawWallDetails(now);
         drawBiomeDetails(now);
+        drawCreepyDecals(now);
+        drawCeilingStains(now);
+        drawTrails(now);
         drawFlare(now);
         drawPickupBurst(now);
         drawFog(now);
@@ -863,6 +1060,46 @@ public class GameView extends View {
         for (int i = 0; i < 6; i++) rect(202 + i * 5, 211, 2, 4, 0xff3a443d);
         rect(380, 210, 30, 6, 0xff14100e);
         for (int i = 0; i < 6; i++) rect(382 + i * 5, 211, 2, 4, 0xff3a443d);
+        for (int i = 0; i < 22; i++) {
+            int dx = 26 + (i * 97) % 440;
+            int dy = 70 + (i * 53) % 176;
+            switch (i % 4) {
+                case 0:
+                    rect(dx, dy, 4, 3, 0xffb8b098);
+                    line(dx, dy + 1, dx + 3, dy + 1, 0xff8a8266);
+                    break;
+                case 1:
+                    line(dx, dy, dx + 3, dy + 1, 0xff6a6250);
+                    dot(dx + 3, dy + 1, 0xff8a8266);
+                    break;
+                case 2:
+                    rect(dx, dy, 2, 2, 0x223a4a4a);
+                    dot(dx + 1, dy, 0x335a6a6a);
+                    break;
+                default:
+                    rect(dx, dy, 3, 1, level.wallColor(2));
+                    dot(dx + 1, dy + 1, level.wallColor(1));
+                    break;
+            }
+        }
+        if (levelIndex == 2 || levelIndex == 3) {
+            for (int i = 0; i < 8; i++) {
+                int px = 34 + i * 55;
+                int py = 96 + (i * 41) % 130;
+                rect(px, py, 5, 4, 0xffc8c0a8);
+                line(px + 1, py + 1, px + 3, py + 1, 0xff6a6250);
+                line(px + 1, py + 2, px + 4, py + 2, 0xff6a6250);
+            }
+        }
+        if (levelIndex == 5 || levelIndex == 7) {
+            for (int i = 0; i < 6; i++) {
+                int bx = 44 + i * 72;
+                int by = 100 + (i * 37) % 120;
+                line(bx, by, bx + 6, by + 2, 0xffc8c0a8);
+                dot(bx, by, 0xfff0e8d0);
+                dot(bx + 6, by + 2, 0xfff0e8d0);
+            }
+        }
     }
 
     private void drawWallSegment(int x, int y, int w, int h) {
@@ -876,6 +1113,23 @@ public class GameView extends View {
         }
         for (int bx = x + 10; bx < x + w - 4; bx += 16) {
             rect(bx, y + 2, 1, h - 4, level.wallColor(2));
+        }
+        for (int i = 0; i < 3; i++) {
+            int gx = x + 4 + (i * 37 + x * 3) % Math.max(1, w - 10);
+            int gy = y + 4 + (i * 13 + y) % Math.max(1, h - 10);
+            rect(gx, gy, 3 + i, 2, 0x18000000);
+        }
+        if (w > 30 && h > 24) {
+            int px = x + 6 + (x * 7) % (w - 16);
+            int py = y + 5 + (y * 5) % (h - 14);
+            rect(px, py, 5, 4, level.wallColor(2));
+            rect(px + 1, py + 1, 3, 2, level.wallColor(0));
+            line(px + 5, py + 4, px + 8, py + 8, 0x18000000);
+        }
+        if (w > 40) {
+            int sx = x + 8 + (x * 11) % (w - 20);
+            line(sx, y + 6, sx + 3, y + 12, 0x22000000);
+            line(sx + 3, y + 12, sx + 1, y + 18, 0x22000000);
         }
     }
 
@@ -1001,58 +1255,237 @@ public class GameView extends View {
                 drawDesk(55, 88);
                 drawCabinet(345, 75);
                 drawGeneratorDecor(48, 194);
+                drawMattress(250, 202);
+                drawBoxes(406, 218);
                 break;
             case 1:
                 drawBoiler(40, 90);
                 drawPipeRun(120, 70, 360, 70);
                 drawValveWheel(410, 200);
+                drawCoalPile(120, 220);
+                drawToolRack(230, 196);
                 break;
             case 2:
-                drawShelfRow(40, 80);
-                drawShelfRow(40, 120);
-                drawShelfRow(300, 80);
+                drawShelfRow(30, 80);
+                drawShelfRow(30, 120);
+                drawShelfRow(330, 80);
+                drawCardCatalog(180, 182);
+                drawBoxes(414, 218);
                 break;
             case 3:
                 drawTank(70, 150, now0());
                 drawTank(140, 150, now0());
                 drawTank(330, 150, now0());
+                drawSpecimenJars(220, 200);
+                drawBoxes(406, 218);
                 break;
             case 4:
                 drawFurnace(40, 90);
-                drawCrates(380, 190);
+                drawCrates(340, 190);
                 drawPipeRun(120, 70, 360, 70);
+                drawCoalPile(140, 220);
+                drawToolRack(240, 200);
                 break;
             case 5:
                 drawGeneratorDecor(60, 180);
-                drawCrates(370, 190);
+                drawCrates(330, 190);
                 drawPipeRun(120, 70, 360, 70);
+                drawBonePile(150, 222);
+                drawCandles(230, 206);
                 break;
             case 6:
                 drawSarcophagus(60, 150);
                 drawSarcophagus(320, 150);
                 drawBonePile(200, 170);
                 drawBonePile(380, 110);
+                drawCandles(200, 220);
+                drawDebris(130, 222);
                 break;
             default:
+                drawMattress(60, 218);
+                drawBoxes(360, 200);
+                drawCandles(240, 206);
+                drawDebris(230, 224);
                 break;
         }
     }
 
+    private void drawMattress(int x, int y) {
+        rect(x - 2, y + 14, 54, 3, 0x44000000);
+        rect(x, y, 50, 14, 0xff2a2620);
+        rect(x + 2, y + 2, 46, 10, 0xff4a4438);
+        rect(x + 2, y + 2, 46, 2, 0xff5a5244);
+        for (int i = 0; i < 4; i++) line(x + 6 + i * 11, y + 4, x + 6 + i * 11, y + 11, 0xff3a342a);
+        rect(x + 20, y + 5, 12, 5, 0xff6a1f1f);
+        dot(x + 24, y + 7, 0xff8a2f2f);
+        line(x + 4, y + 12, x + 12, y + 13, 0xff1c1a16);
+        line(x + 34, y + 3, x + 44, y + 4, 0xff1c1a16);
+        dot(x + 8, y + 6, 0xff2a2418);
+        dot(x + 40, y + 9, 0xff2a2418);
+    }
+
+    private void drawBoxes(int x, int y) {
+        rect(x - 2, y + 16, 30, 3, 0x44000000);
+        rect(x, y + 4, 14, 12, level.wallColor(0));
+        rect(x + 1, y + 5, 12, 10, level.wallColor(1));
+        line(x + 1, y + 5, x + 13, y + 15, level.wallColor(2));
+        rect(x + 16, y, 14, 16, level.wallColor(0));
+        rect(x + 17, y + 1, 12, 14, level.wallColor(1));
+        rect(x + 16, y + 7, 14, 2, level.wallColor(2));
+        dot(x + 19, y + 3, 0xff0e0c0a);
+        dot(x + 27, y + 13, 0xff0e0c0a);
+        rect(x + 19, y + 9, 6, 3, 0xffd8cfb0);
+        line(x + 2, y + 8, x + 8, y + 8, 0xff6a6250);
+    }
+
+    private void drawCoalPile(int x, int y) {
+        rect(x - 2, y + 8, 34, 3, 0x44000000);
+        for (int i = 0; i < 9; i++) {
+            int cx = x + (i * 7) % 28;
+            int cy = y + 6 - (i % 3) * 2;
+            rect(cx, cy, 4, 3, 0xff14161a);
+            dot(cx + 1, cy, 0xff2a2e34);
+        }
+        rect(x + 2, y + 6, 26, 3, 0xff101216);
+        dot(x + 6, y + 4, 0xff3a3e44);
+        dot(x + 18, y + 3, 0xff3a3e44);
+        if ((now0() / 700) % 4 == 0) dot(x + 12, y + 2, 0xff7a2f14);
+        line(x + 24, y + 2, x + 32, y - 4, 0xff4a3a2a);
+        rect(x + 30, y - 7, 5, 4, 0xff2a2e34);
+    }
+
+    private void drawToolRack(int x, int y) {
+        rect(x - 2, y + 22, 46, 3, 0x44000000);
+        rect(x, y, 42, 4, level.wallColor(0));
+        rect(x, y, 42, 1, level.wallColor(3));
+        rect(x + 2, y + 4, 3, 18, level.wallColor(1));
+        rect(x + 37, y + 4, 3, 18, level.wallColor(1));
+        line(x + 8, y + 4, x + 8, y + 14, 0xff6a6250);
+        rect(x + 5, y + 14, 7, 4, 0xff4a4a44);
+        line(x + 18, y + 4, x + 18, y + 16, 0xff6a4a2a);
+        rect(x + 15, y + 16, 7, 3, 0xff3a3a34);
+        line(x + 28, y + 4, x + 28, y + 12, 0xff8a8266);
+        fill(level.wallColor(2));
+        g.drawCircle(x + 28, y + 15, 4, p);
+        fill(0xff171d1a);
+        g.drawCircle(x + 28, y + 15, 2, p);
+        line(x + 34, y + 4, x + 36, y + 12, 0xff6a3a1a);
+        dot(x + 36, y + 13, 0xff8a4a1a);
+        dot(x + 8, y + 2, 0xff0e0c0a);
+        dot(x + 34, y + 2, 0xff0e0c0a);
+    }
+
+    private void drawCardCatalog(int x, int y) {
+        rect(x - 2, y + 26, 42, 3, 0x44000000);
+        rect(x, y, 38, 26, 0xff1c1812);
+        rect(x + 2, y + 2, 34, 22, level.wallColor(0));
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                int dx = x + 4 + c * 11;
+                int dy = y + 4 + r * 7;
+                rect(dx, dy, 9, 5, level.wallColor(1));
+                rect(dx + 3, dy + 2, 3, 1, level.accent);
+            }
+        }
+        rect(x + 14, y + 24, 10, 2, 0xff0e0c0a);
+        rect(x + 24, y - 4, 8, 5, 0xffd8cfb0);
+        line(x + 25, y - 3, x + 30, y - 3, 0xff6a6250);
+        line(x + 25, y - 1, x + 29, y - 1, 0xff6a6250);
+        dot(x + 6, y + 25, 0xff0e0c0a);
+        dot(x + 31, y + 25, 0xff0e0c0a);
+    }
+
+    private void drawSpecimenJars(int x, int y) {
+        rect(x - 2, y + 18, 50, 3, 0x44000000);
+        rect(x, y + 14, 46, 4, level.wallColor(0));
+        for (int i = 0; i < 4; i++) {
+            int jx = x + 2 + i * 11;
+            int jh = 10 + (i * 5) % 6;
+            rect(jx, y + 14 - jh, 9, jh, 0x332a3a2a);
+            rect(jx + 1, y + 16 - jh, 7, jh - 4, i % 2 == 0 ? 0x444a6a3a : 0x444a3a2a);
+            rect(jx, y + 12 - jh, 9, 2, level.wallColor(2));
+            dot(jx + 3, y + 13 - (jh / 2), level.accent);
+            dot(jx + 5, y + 15 - (jh / 3), 0xffd8ffe8);
+            if ((now0() / 400 + i) % 3 == 0) dot(jx + 4, y + 14 - jh + 2, 0x99d8ffe8);
+        }
+        line(x + 6, y + 16, x + 10, y + 17, 0xff3a5a3a);
+        dot(x + 40, y + 16, level.accent);
+    }
+
+    private void drawCandles(int x, int y) {
+        rect(x - 2, y + 10, 30, 2, 0x33000000);
+        for (int i = 0; i < 3; i++) {
+            int cx = x + i * 10;
+            int ch = 6 + i * 2;
+            rect(cx, y + 10 - ch, 3, ch, 0xffd8cfb0);
+            rect(cx, y + 10 - ch, 1, ch, 0xfff0e8d0);
+            dot(cx + 1, y + 8 - ch, 0xff0e0c0a);
+            int flick = (int) (Math.sin(now0() / 130.0 + i * 2) * 1);
+            rect(cx, y + 5 - ch + flick, 3, 3, 0xffffd36a);
+            dot(cx + 1, y + 4 - ch + flick, 0xffffedc9);
+            fill(0x22ffd36a);
+            g.drawCircle(cx + 1, y + 6 - ch, 5, p);
+        }
+        rect(x - 2, y + 10, 26, 2, level.wallColor(1));
+        dot(x + 24, y + 8, 0xffc8c0a8);
+        dot(x + 26, y + 9, 0xffb8b098);
+    }
+
+    private void drawDebris(int x, int y) {
+        rect(x - 2, y + 8, 40, 2, 0x33000000);
+        for (int i = 0; i < 7; i++) {
+            int dx = x + (i * 13) % 34;
+            int dy = y + (i * 5) % 7;
+            line(dx, dy, dx + 4, dy + 2, level.wallColor(1));
+            dot(dx + 4, dy + 2, level.wallColor(3));
+        }
+        rect(x + 6, y + 2, 8, 4, level.wallColor(0));
+        rect(x + 7, y + 3, 6, 2, level.wallColor(2));
+        line(x + 20, y + 6, x + 26, y + 1, 0xff4a3a2a);
+        dot(x + 26, y + 1, 0xff6a5a3a);
+        if ((now0() / 500) % 3 == 0) dot(x + 14, y + 6, 0x334a5a6a);
+        dot(x + 30, y + 5, 0xff2a2418);
+    }
+
     private void drawSarcophagus(int x, int y) {
+        rect(x - 2, y + 24, 50, 4, 0x44000000);
         rect(x, y, 46, 26, 0xff1c1a16);
         rect(x + 2, y + 2, 42, 22, level.wallColor(0));
         rect(x + 4, y + 4, 38, 18, level.wallColor(1));
         rect(x + 20, y + 6, 4, 14, level.wallColor(3));
         rect(x + 15, y + 10, 14, 4, level.wallColor(3));
         dot(x + 6, y + 6, level.accent);
+        rect(x + 4, y + 4, 38, 1, level.wallColor(3));
+        rect(x + 4, y + 21, 38, 1, 0x66000000);
+        line(x + 8, y + 6, x + 12, y + 12, 0xff0e0c0a);
+        line(x + 12, y + 12, x + 10, y + 18, 0xff0e0c0a);
+        line(x + 34, y + 8, x + 30, y + 14, 0xff0e0c0a);
+        for (int i = 0; i < 5; i++) {
+            dot(x + 7 + i * 7, y + 19, level.wallColor(2));
+        }
+        rect(x + 17, y + 8, 10, 2, 0xff2a2620);
+        rect(x + 17, y + 16, 10, 2, 0xff2a2620);
+        dot(x + 21, y + 12, level.accent);
+        dot(x + 23, y + 12, level.accent);
+        if ((now0() / 500) % 4 == 0) dot(x + 24, y + 5, 0xff5a6a5a);
     }
 
     private void drawBonePile(int x, int y) {
+        rect(x - 2, y + 7, 22, 2, 0x33000000);
         rect(x, y + 4, 18, 3, 0xffc8c0a8);
         rect(x + 4, y, 3, 8, 0xffd8d0b8);
         rect(x + 11, y + 1, 3, 7, 0xffb8b098);
         dot(x + 2, y + 3, 0xfff0e8d0);
         dot(x + 15, y + 2, 0xfff0e8d0);
+        dot(x + 5, y + 1, 0xfff0e8d0);
+        dot(x + 6, y + 1, 0xfff0e8d0);
+        dot(x + 5, y + 2, 0xff0e0c0a);
+        dot(x + 7, y + 2, 0xff0e0c0a);
+        line(x + 14, y + 5, x + 18, y + 7, 0xffb8b098);
+        dot(x + 18, y + 7, 0xfff0e8d0);
+        dot(x + 9, y + 6, 0xffb8b098);
+        dot(x + 1, y + 6, 0xffb8b098);
+        if ((now0() / 600) % 5 == 0) dot(x + 12, y - 1, 0x555a4a3a);
     }
 
     // Particle animation uses the frame clock; kept separate for clarity.
@@ -1061,75 +1494,180 @@ public class GameView extends View {
     }
 
     private void drawDesk(int x, int y) {
+        rect(x - 2, y + 38, 58, 4, 0x44000000);
         rect(x, y + 7, 54, 24, 0xff211e19);
         rect(x + 3, y + 3, 48, 22, level.wallColor(0));
         rect(x + 5, y + 5, 44, 17, level.wallColor(1));
         rect(x + 8, y + 7, 15, 2, level.accent);
         rect(x + 5, y + 25, 5, 14, level.wallColor(2));
         rect(x + 45, y + 25, 5, 14, level.wallColor(2));
+        rect(x + 5, y + 38, 5, 2, 0xff0e0c0a);
+        rect(x + 45, y + 38, 5, 2, 0xff0e0c0a);
         rect(x + 19, y + 12, 14, 5, 0xff343b35);
         rect(x + 21, y + 13, 9, 1, 0xffd3c8a2);
+        rect(x + 22, y + 15, 6, 1, 0xff8a8266);
+        rect(x + 6, y + 9, 10, 7, 0xffd8cfb0);
+        rect(x + 7, y + 10, 8, 1, 0xff8a8266);
+        rect(x + 7, y + 12, 8, 1, 0xff8a8266);
+        rect(x + 7, y + 14, 5, 1, 0xff8a8266);
+        rect(x + 34, y + 8, 8, 6, 0xff1c2420);
+        rect(x + 35, y + 9, 6, 4, puzzleSolved ? 0xff69c77b : 0xff7a2f14);
+        line(x + 38, y + 14, x + 38, y + 17, 0xff0e0c0a);
+        rect(x + 30, y + 17, 16, 2, 0xff15100c);
+        dot(x + 32, y + 18, level.accent);
+        dot(x + 36, y + 18, level.accent);
+        dot(x + 40, y + 18, level.accent);
+        rect(x + 26, y + 20, 12, 3, 0xffc8c0a8);
+        line(x + 27, y + 21, x + 36, y + 21, 0xff6a6250);
+        rect(x + 12, y + 20, 6, 4, 0xff2a352e);
+        dot(x + 13, y + 20, 0xff9ab0a8);
     }
 
     private void drawCabinet(int x, int y) {
+        rect(x - 2, y + 39, 47, 3, 0x44000000);
         rect(x, y, 43, 39, 0xff1b211e);
         rect(x + 2, y + 2, 39, 35, level.wallColor(0));
         rect(x + 5, y + 5, 15, 29, level.wallColor(2));
         rect(x + 22, y + 5, 15, 29, level.wallColor(1));
         rect(x + 17, y + 19, 3, 5, level.accent);
         rect(x + 21, y + 19, 3, 5, level.accent);
+        for (int i = 0; i + 5 < 15; i += 3) {
+            rect(x + 7 + i, y + 8, 2, 1, 0xff101613);
+            rect(x + 24 + i, y + 8, 2, 1, 0xff101613);
+        }
+        rect(x + 5, y + 29, 15, 1, 0xff101613);
+        rect(x + 22, y + 29, 15, 1, 0xff101613);
+        dot(x + 18, y + 20, 0xff0e0c0a);
+        dot(x + 22, y + 20, 0xff0e0c0a);
+        line(x + 30, y + 12, x + 33, y + 20, 0xff6a3a1a);
+        line(x + 33, y + 20, x + 31, y + 28, 0xff6a3a1a);
+        dot(x + 31, y + 28, 0xff8a4a1a);
+        rect(x + 8, y + 33, 4, 4, 0xff14100e);
+        rect(x + 25, y + 33, 4, 4, 0xff14100e);
+        rect(x + 2, y + 2, 39, 1, level.wallColor(3));
+        text("13", x + 26, y + 24, 5, 0xff5a4a3a);
     }
 
     private void drawGeneratorDecor(int x, int y) {
+        rect(x - 2, y + 47, 58, 3, 0x44000000);
         rect(x, y, 54, 47, 0xff171d1b);
         rect(x + 2, y + 2, 50, 43, level.wallColor(0));
         rect(x + 5, y + 5, 44, 37, level.wallColor(2));
         rect(x + 9, y + 9, 25, 18, 0xff151d1a);
         for (int i = 0; i < 5; i++) rect(x + 12 + i * 4, y + 12, 2, 12, level.wallColor(3));
+        rect(x + 9, y + 24, 25, 2, 0xff0e1512);
         rect(x + 37, y + 8, 8, 8, puzzleSolved ? 0xff69c77b : 0xffa73530);
+        rect(x + 38, y + 9, 6, 2, 0x66ffffff);
         rect(x + 8, y + 32, 36, 3, 0xff111916);
+        for (int i = 0; i < 6; i++) dot(x + 10 + i * 6, y + 33, level.wallColor(3));
         text("GEN", x + 16, y + 40, 5, 0xffd5d0ae);
+        for (int i = 0; i < 4; i++) dot(x + 4 + i * 14, y + 4, 0xff0e0c0a);
+        line(x + 50, y + 40, x + 58, y + 46, 0xff0e0c0a);
+        line(x + 58, y + 46, x + 66, y + 44, 0xff0e0c0a);
+        dot(x + 66, y + 44, level.accent);
+        if (!puzzleSolved && (now0() / 240) % 3 == 0) {
+            dot(x + 20 + (int) (Math.sin(now0() / 200.0) * 6), y - 2, 0x554a4a44);
+            dot(x + 24, y - 5, 0x334a4a44);
+        }
     }
 
     private void drawBoiler(int x, int y) {
+        rect(x - 2, y + 60, 50, 3, 0x44000000);
         rect(x, y, 46, 60, 0xff1a1512);
         rect(x + 2, y + 2, 42, 56, level.wallColor(0));
         rect(x + 6, y + 6, 34, 30, level.wallColor(2));
         rect(x + 10, y + 10, 26, 22, 0xff241c16);
+        fill(level.wallColor(3));
+        g.drawCircle(x + 23, y + 20, 8, p);
+        fill(0xffd8cfb0);
+        g.drawCircle(x + 23, y + 20, 6, p);
+        double ga = -2.4 + level.difficulty * 0.35 + Math.sin(now0() / 700.0) * 0.12;
+        line(x + 23, y + 20, x + 23 + (int) (Math.cos(ga) * 5), y + 20 + (int) (Math.sin(ga) * 5), 0xff7a1f14);
+        dot(x + 23, y + 20, 0xff0e0c0a);
         rect(x + 12, y + 44, 22, 4, level.accent);
+        if ((now0() / 300) % 2 == 0) rect(x + 14, y + 45, 18, 2, 0xffffd36a);
         for (int i = 0; i < 4; i++) dot(x + 8 + i * 10, y + 54, level.wallColor(3));
+        for (int i = 0; i < 6; i++) {
+            dot(x + 4 + (i % 2) * 38, y + 8 + i * 9, 0xff0e0c0a);
+        }
+        line(x + 6, y + 36, x + 10, y + 42, 0xff6a3a1a);
+        line(x + 40, y + 34, x + 36, y + 42, 0xff6a3a1a);
+        rect(x + 18, y + 2, 10, 4, level.wallColor(1));
+        rect(x + 20, y - 3, 6, 5, level.wallColor(2));
+        if ((now0() / 400) % 3 == 0) dot(x + 23, y - 5, 0x555a5a5a);
     }
 
     private void drawPipeRun(int x1, int y1, int x2, int y2) {
         line(x1, y1, x2, y2, level.wallColor(0));
         line(x1, y1 + 1, x2, y2 + 1, level.wallColor(3));
+        line(x1, y1 + 3, x2, y2 + 3, 0x33000000);
         for (int x = x1; x < x2; x += 40) {
             rect(x, y1 - 2, 4, 6, level.wallColor(1));
             dot(x + 1, y1 - 1, level.accent);
+            rect(x - 1, y1 - 3, 6, 2, level.wallColor(2));
+            dot(x, y1 + 4, 0xff0e0c0a);
+            dot(x + 3, y1 + 4, 0xff0e0c0a);
+        }
+        for (int x = x1 + 18; x < x2; x += 80) {
+            rect(x, y1 - 1, 3, 4, 0xff6a3a1a);
+            dot(x + 1, y1 + 3, 0xff8a4a1a);
+        }
+        if ((now0() / 350) % 4 == 0 && x2 > x1) {
+            int sx = x1 + (int) ((now0() / 35) % (x2 - x1));
+            dot(sx, y1 + 4, 0xff8a4a1a);
         }
     }
 
     private void drawValveWheel(int x, int y) {
+        rect(x - 14, y + 14, 28, 3, 0x44000000);
         fill(level.wallColor(1));
         g.drawCircle(x, y, 12, p);
         fill(0xff171d1a);
         g.drawCircle(x, y, 8, p);
         line(x - 12, y, x + 12, y, level.accent);
         line(x, y - 12, x, y + 12, level.accent);
+        line(x - 8, y - 8, x + 8, y + 8, level.wallColor(3));
+        line(x - 8, y + 8, x + 8, y - 8, level.wallColor(3));
+        fill(level.wallColor(3));
+        g.drawCircle(x, y, 3, p);
+        dot(x, y, 0xff0e0c0a);
+        dot(x - 9, y - 3, 0xff6a3a1a);
+        dot(x + 7, y + 6, 0xff6a3a1a);
+        rect(x - 2, y + 12, 4, 8, level.wallColor(2));
+        dot(x - 1, y + 13, 0xff0e0c0a);
+        dot(x + 1, y + 13, 0xff0e0c0a);
     }
 
     private void drawShelfRow(int x, int y) {
-        rect(x, y, 110, 4, level.wallColor(0));
-        rect(x, y + 24, 110, 4, level.wallColor(0));
-        for (int i = 0; i < 9; i++) {
+        rect(x - 2, y + 28, 94, 3, 0x44000000);
+        rect(x, y, 90, 4, level.wallColor(0));
+        rect(x, y + 24, 90, 4, level.wallColor(0));
+        rect(x, y, 90, 1, level.wallColor(3));
+        rect(x, y + 24, 90, 1, level.wallColor(3));
+        rect(x, y + 4, 3, 20, level.wallColor(1));
+        rect(x + 87, y + 4, 3, 20, level.wallColor(1));
+        for (int i = 0; i < 7; i++) {
             int bx = x + 4 + i * 12;
             int bh = 8 + (i * 7) % 12;
             rect(bx, y + 24 - bh, 9, bh, (i % 3 == 0) ? level.accent : level.wallColor(1));
             rect(bx + 1, y + 24 - bh + 1, 7, 2, level.wallColor(3));
+            rect(bx + 1, y + 22, 7, 1, 0x33000000);
+            if (i % 2 == 0) rect(bx + 2, y + 24 - bh + 4, 5, 1, 0xffd8cfb0);
         }
+        for (int i = 0; i < 4; i++) {
+            int jx = x + 10 + i * 21;
+            rect(jx, y - 9, 8, 9, 0xff16211c);
+            rect(jx + 1, y - 6, 6, 5, i % 2 == 0 ? level.accent : 0xff3a4a3a);
+            rect(jx, y - 10, 8, 2, level.wallColor(2));
+            dot(jx + 2, y - 4, 0xffd8ffe8);
+        }
+        line(x + 40, y + 6, x + 44, y + 14, 0xffd8cfb0);
+        line(x + 44, y + 14, x + 42, y + 22, 0xffd8cfb0);
+        dot(x + 42, y + 23, 0xffb8b098);
     }
 
     private void drawTank(int x, int y, long now) {
+        rect(x - 2, y + 58, 34, 3, 0x44000000);
         rect(x, y, 30, 54, 0xff101815);
         rect(x + 2, y + 2, 26, 50, level.wallColor(0));
         rect(x + 5, y + 6, 20, 42, 0xff0d1a14);
@@ -1137,25 +1675,73 @@ public class GameView extends View {
         rect(x + 7, y + 30, 16, 16, glow);
         rect(x + 9, y + 12, 4, 14, level.wallColor(3));
         dot(x + 18, y + 20 + (int) (Math.sin(now / 400.0) * 4), 0xffd8ffe8);
+        for (int i = 0; i < 3; i++) {
+            int by = y + 44 - (int) ((now / 30 + i * 13) % 30);
+            dot(x + 10 + i * 5, by, 0x99d8ffe8);
+        }
+        rect(x + 7, y + 30, 16, 1, 0x66ffffff);
         rect(x, y + 54, 30, 4, level.wallColor(1));
+        rect(x + 3, y + 56, 4, 3, 0xff0e0c0a);
+        rect(x + 23, y + 56, 4, 3, 0xff0e0c0a);
+        rect(x + 12, y, 6, 3, level.wallColor(2));
+        fill(level.wallColor(3));
+        g.drawCircle(x + 24, y + 10, 4, p);
+        fill(0xffd8cfb0);
+        g.drawCircle(x + 24, y + 10, 3, p);
+        line(x + 24, y + 10, x + 26, y + 8, 0xff7a1f14);
+        line(x + 2, y + 40, x + 4, y + 48, 0xff3a5a3a);
+        dot(x + 4, y + 48, level.accent);
     }
 
     private void drawFurnace(int x, int y) {
+        rect(x - 2, y + 56, 54, 3, 0x44000000);
         rect(x, y, 50, 56, 0xff160f0c);
         rect(x + 2, y + 2, 46, 52, level.wallColor(0));
         rect(x + 8, y + 20, 34, 26, 0xff1c0f08);
         rect(x + 10, y + 30, 30, 14, 0xff7a2f14);
         rect(x + 14, y + 34, 22, 8, level.accent);
+        if ((now0() / 150) % 2 == 0) {
+            rect(x + 16, y + 36, 18, 4, 0xffffd36a);
+            dot(x + 20 + (int) (Math.sin(now0() / 120.0) * 6), y + 32, 0xffffedc9);
+        }
+        for (int i = 0; i < 5; i++) {
+            int fx = x + 14 + i * 5;
+            int fh = 2 + (int) (Math.abs(Math.sin(now0() / 200.0 + i)) * 4);
+            rect(fx, y + 30 - fh, 2, fh, 0xff7a2f14);
+        }
         rect(x + 8, y + 8, 34, 6, level.wallColor(2));
+        for (int i = 0; i < 5; i++) dot(x + 10 + i * 7, y + 11, 0xff0e0c0a);
+        rect(x + 20, y + 2, 10, 6, 0xff0e0c0a);
+        if ((now0() / 500) % 3 == 0) {
+            dot(x + 24, y - 2, 0x554a4a44);
+            dot(x + 27, y - 5, 0x334a4a44);
+        }
+        line(x + 4, y + 44, x + 7, y + 52, 0xff6a3a1a);
+        dot(x + 44, y + 18, level.wallColor(3));
     }
 
     private void drawCrates(int x, int y) {
+        rect(x - 2, y + 20, 50, 3, 0x44000000);
         rect(x, y, 24, 20, level.wallColor(0));
         rect(x + 2, y + 2, 20, 16, level.wallColor(1));
         line(x + 2, y + 2, x + 22, y + 18, level.wallColor(2));
+        line(x + 22, y + 2, x + 2, y + 18, level.wallColor(2));
+        rect(x, y + 8, 24, 3, level.wallColor(2));
+        dot(x + 3, y + 3, 0xff0e0c0a);
+        dot(x + 20, y + 3, 0xff0e0c0a);
+        dot(x + 3, y + 16, 0xff0e0c0a);
+        dot(x + 20, y + 16, 0xff0e0c0a);
         rect(x + 26, y + 6, 20, 16, level.wallColor(0));
         rect(x + 28, y + 8, 16, 12, level.wallColor(1));
+        line(x + 28, y + 8, x + 44, y + 20, level.wallColor(2));
+        rect(x + 26, y + 12, 20, 2, level.wallColor(2));
+        rect(x + 30, y + 14, 8, 4, 0xffd8cfb0);
+        line(x + 31, y + 15, x + 36, y + 15, 0xff6a6250);
+        line(x + 31, y + 17, x + 35, y + 17, 0xff6a6250);
         dot(x + 4, y + 4, level.accent);
+        rect(x + 6, y - 5, 12, 5, level.wallColor(0));
+        rect(x + 7, y - 4, 10, 3, level.wallColor(1));
+        line(x + 7, y - 4, x + 17, y - 1, level.wallColor(2));
     }
 
     private void drawItem(int x, int y, long now) {
@@ -1294,7 +1880,7 @@ public class GameView extends View {
 
     private void drawClutter(long now) {
         drawBarrel(110, 170);
-        drawBarrel(400, 120);
+        drawBarrel(420, 120);
         drawCrateSingle(250, 140);
         drawChair(160, 160);
         for (int i = 0; i < 2; i++) {
@@ -1362,16 +1948,20 @@ public class GameView extends View {
         }
         // Flickering ceiling lamps.
         boolean flicker = ((now / 170) % 11) != 0;
-        rect(72, 24, 35, 5, level.wallColor(2));
-        rect(75, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
-        rect(365, 24, 35, 5, level.wallColor(2));
-        rect(368, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
-        line(89, 29, 89, 40, level.wallColor(1));
-        line(382, 29, 382, 40, level.wallColor(1));
+        int swayL = (int) (Math.sin(now / 600.0) * 2);
+        int swayR = (int) (Math.sin(now / 700.0 + 2) * 2);
+        rect(72 + swayL, 24, 35, 5, level.wallColor(2));
+        rect(75 + swayL, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
+        rect(365 + swayR, 24, 35, 5, level.wallColor(2));
+        rect(368 + swayR, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
+        line(89 + swayL, 20, 89 + swayL, 24, level.wallColor(1));
+        line(382 + swayR, 20, 382 + swayR, 24, level.wallColor(1));
+        line(89 + swayL, 29, 89 + swayL, 40, level.wallColor(1));
+        line(382 + swayR, 29, 382 + swayR, 40, level.wallColor(1));
         if (flicker) {
             fill(0x10ffe9c0);
-            g.drawCircle(89, 46, 20, p);
-            g.drawCircle(382, 46, 20, p);
+            g.drawCircle(89 + swayL, 46, 20, p);
+            g.drawCircle(382 + swayR, 46, 20, p);
         }
     }
 
@@ -1786,6 +2376,24 @@ public class GameView extends View {
         dot(x - 7, y + 3, 0xff9c621f);
         dot(x - 4, y + 5, 0xffa56b20);
         dot(x + 3, y + 2, 0xffa56b20);
+        // Backpack pocket and straps.
+        rect(x + 5, y + 2, 6, 6, 0xff4a4133);
+        rect(x + 6, y + 3, 4, 2, 0xff6a5a44);
+        line(x + 6, y - 2, x + 6, y + 2, 0xff2a241c);
+        line(x - 6, y - 2, x - 6, y + 2, 0xff2a241c);
+        // Boot soles and laces.
+        rect(x - 8, y + 11 + walk, 5, 1, 0xff1a1410);
+        rect(x + 2, y + 11 - walk, 5, 1, 0xff1a1410);
+        dot(x - 6, y + 8 + walk, 0xffd8b88a);
+        dot(x + 4, y + 8 - walk, 0xffd8b88a);
+        // Peel segments.
+        line(x - 10, y - 4, x + 8, y - 4, 0xffe0a020);
+        line(x - 9, y + 4, x + 7, y + 4, 0xffe0a020);
+        // Angry brows when running.
+        if (running) {
+            line(x - 7, y - 14, x - 3, y - 12, 0xff5a2a14);
+            line(x + 5, y - 14, x + 1, y - 12, 0xff5a2a14);
+        }
         if ((animFrame & 1) == 0) dot(x - 8, y - 15, 0xfffff2a1);
         // Swinging arms while walking.
         int armSwing = (int) (Math.sin(stepTime * 1.8f) * 2);
@@ -2028,6 +2636,9 @@ public class GameView extends View {
         rect(0, 0, 480, 270, 0xb8000000);
         box(60, 30, 360, 210, 0xff101914, level.wallColor(3));
         rect(60, 30, 360, 2, level.accent);
+        for (int sy = 34; sy < 236; sy += 4) rect(62, sy, 356, 1, 0x14000000);
+        if ((now / 500) % 2 == 0) rect(414, 36, 4, 4, level.accent);
+        text("ESC", 68, 228, 6, 0xff5a6a5a);
 
         if (puzzle.isCode()) {
             text("КОДОВЫЙ ЗАМОК", 150, 50, 11, 0xfff0e8c9);
@@ -2777,6 +3388,7 @@ public class GameView extends View {
 
         /** 0 desk, 1 pipes, 2 shelves, 3 tanks, 4 crates, 5 machinery */
         public final int propKind;
+        public int difficulty = 1;
 
         public LevelData(String name, String subtitle, String intro, String itemName,
                          String puzzleHint, int[] floorColors, int[] wallColors, int accent,
@@ -2807,14 +3419,14 @@ public class GameView extends View {
         }
 
         public static LevelData[] createLevels() {
-            return new LevelData[]{
+            LevelData[] levels = new LevelData[]{
                     new LevelData(
                             "ПОДВАЛ", "НОЧНАЯ СМЕНА 01",
                             "НАЙДИ КЛЮЧ И РАЗБЕРИСЬ С ЩИТКОМ. НЕ ДАЙ ЕМУ ТЕБЯ УВИДЕТЬ.",
                             "РЖАВЫЙ КЛЮЧ",
                             "ПОСЛЕДОВАТЕЛЬНОСТЬ ЛАМПОЧЕК НА ЩИТКЕ",
                             new int[]{0xff303a35, 0xff29332f, 0xff343d37, 0xff2b3531},
-                            new int[]{0xff41483e, 0xff4b5044, 0xff353e39, 0xff596052},
+                            new int[]{0xff55604f, 0xff616a58, 0xff46524a, 0xff6f7a66},
                             0xffd2ad55, 0, 0xd9,
                             0, 31f,
                             Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
@@ -2825,8 +3437,8 @@ public class GameView extends View {
                             "ПАР ИДЁТ ИЗ ТРУБ. ОТРЕГУЛИРУЙ ВЕНТИЛИ ПО ДАВЛЕНИЮ.",
                             "СТАЛЬНАЯ РУКОЯТКА",
                             "ТАБЛИЧКА ОКОЛО ВЕНТИЛЕЙ: ЦЕЛЕВОЕ ДАВЛЕНИЕ",
-                            new int[]{0x3f3a2c, 0x37332a, 0x454030, 0x3a362b},
-                            new int[]{0x4e4636, 0x585040, 0x423c30, 0x655c47},
+                            new int[]{0xff3f3a2c, 0xff37332a, 0xff454030, 0xff3a362b},
+                            new int[]{0xff6a5f49, 0xff776c55, 0xff574e3e, 0xff857a60},
                             0xffb56a3c, 1, 0xe2,
                             1, 36f,
                             Puzzle.TYPE_VALVES, "", new int[]{2, 0, 3},
@@ -2837,8 +3449,8 @@ public class GameView extends View {
                             "СТЕЛЛАЖИ ДО ПОТОЛКА. КОД ОТ ДВЕРИ НАПИСАН В ЗАПИСКЕ.",
                             "АРХИВНАЯ КАРТА",
                             "ЗАПИСКА СОДЕРЖИТ 4-ЗНАЧНЫЙ КОД",
-                            new int[]{0x33313a, 0x2c2a33, 0x3a3742, 0x302e38},
-                            new int[]{0x45424f, 0x4f4c58, 0x3a3744, 0x5a5664},
+                            new int[]{0xff33313a, 0xff2c2a33, 0xff3a3742, 0xff302e38},
+                            new int[]{0xff5f5b6e, 0xff6b6779, 0xff4e4a5c, 0xff7a7688},
                             0xff9a7ad2, 2, 0xe6,
                             2, 34f,
                             Puzzle.TYPE_CODE, "3147", new int[]{0, 0, 0},
@@ -2849,8 +3461,8 @@ public class GameView extends View {
                             "СПОРЫ В ВОЗДУХЕ. ТУТ ОН БЫСТРЕЕ. НУЖНА КАРТА ДОСТУПА.",
                             "КАРТА ДОСТУПА",
                             "СОЕДИНИ ОДНОЦВЕТНЫЕ ПРОВОДА НА ПАНЕЛИ",
-                            new int[]{0x2c3a33, 0x26332d, 0x33443a, 0x2a3831},
-                            new int[]{0x3b5044, 0x46604f, 0x32463b, 0x537059},
+                            new int[]{0xff2c3a33, 0xff26332d, 0xff33443a, 0xff2a3831},
+                            new int[]{0xff4f6a58, 0xff5c7a66, 0xff445c4e, 0xff6a8a72},
                             0xff6ad2a0, 3, 0xe9,
                             3, 46f,
                             Puzzle.TYPE_WIRES, "", new int[]{0, 0, 0},
@@ -2860,12 +3472,12 @@ public class GameView extends View {
                             "МАШИННЫЙ ЗАЛ", "НОЧНАЯ СМЕНА 05",
                             "ЖАР ОТ ПЕЧЕЙ. ВЕНТИЛИ И КОД — ВСЁ ПРИГОДИТСЯ.",
                             "ИНЖЕНЕРНЫЙ КЛЮЧ",
-                            "ЦЕЛЕВОЕ ДАВЛЕНИЕ НА ЩИТКЕ",
-                            new int[]{0x3a2f2c, 0x332a27, 0x443632, 0x382e2b},
-                            new int[]{0x503f38, 0x5c4a40, 0x453730, 0x6a5448},
+                            "ПОСЛЕДОВАТЕЛЬНОСТЬ НА ЩИТКЕ",
+                            new int[]{0xff3a2f2c, 0xff332a27, 0xff443632, 0xff382e2b},
+                            new int[]{0xff6a554a, 0xff7a6456, 0xff5a483e, 0xff867062},
                             0xffff7a3c, 4, 0xec,
                             4, 32f,
-                            Puzzle.TYPE_VALVES, "", new int[]{3, 1, 2},
+                            Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
                             new int[]{60, 188}, new int[]{240, 160}, new int[]{330, 140},
                             new int[]{430, 130}, 4),
                     new LevelData(
@@ -2873,8 +3485,8 @@ public class GameView extends View {
                             "КОСТИ В НИШАХ. ТИХО СЛИШКОМ. НУЖЕН КОСТЯНЫЙ КЛЮЧ.",
                             "КОСТЯНЫЙ КЛЮЧ",
                             "КОД ВЫЦАРАПАН НА НАДГРОБИИ",
-                            new int[]{0x35322c, 0x2e2b26, 0x3c3831, 0x322f29},
-                            new int[]{0x474236, 0x524c3e, 0x3d392f, 0x5d5747},
+                            new int[]{0xff35322c, 0xff2e2b26, 0xff3c3831, 0xff322f29},
+                            new int[]{0xff5f5847, 0xff6a6250, 0xff524c3e, 0xff7a7260},
                             0xffd8c89a, 0, 0xee,
                             0, 42f,
                             Puzzle.TYPE_CODE, "6420", new int[]{0, 0, 0},
@@ -2885,8 +3497,8 @@ public class GameView extends View {
                             "ВОДА ПО КОЛЕНО. ДВИЖЕНИЕ МЕДЛЕННЕЕ. НУЖНА РУКОЯТКА.",
                             "ВЕНТИЛЬНАЯ РУКОЯТКА",
                             "ЦЕЛЕВОЕ ДАВЛЕНИЕ НА ЩИТКЕ",
-                            new int[]{0x24343a, 0x1f2e34, 0x2a3d44, 0x223238},
-                            new int[]{0x33474e, 0x3d545c, 0x2b3d44, 0x47606a},
+                            new int[]{0xff24343a, 0xff1f2e34, 0xff2a3d44, 0xff223238},
+                            new int[]{0xff47606a, 0xff55707a, 0xff3d545c, 0xff648490},
                             0xff6ac8e0, 6, 0xe6,
                             1, 42f,
                             Puzzle.TYPE_VALVES, "", new int[]{1, 3, 0},
@@ -2897,14 +3509,23 @@ public class GameView extends View {
                             "ПОСЛЕДНЯЯ ДВЕРЬ. КОД ИЗ АРХИВА ОТКРОЕТ ЕЁ. БЕГИ.",
                             "КЛЮЧ ОТ ЧЕРДАКА",
                             "КОД ОТ ФИНАЛЬНОЙ ДВЕРИ",
-                            new int[]{0x2e2e38, 0x282833, 0x353542, 0x2c2c36},
-                            new int[]{0x40404e, 0x4a4a5a, 0x363644, 0x565668},
+                            new int[]{0xff2e2e38, 0xff282833, 0xff353542, 0xff2c2c36},
+                            new int[]{0xff565668, 0xff626278, 0xff4a4a5c, 0xff727490},
                             0xffd2d2ff, 5, 0xf0,
                             2, 48f,
                             Puzzle.TYPE_CODE, "7259", new int[]{0, 0, 0},
                             new int[]{240, 176}, new int[]{120, 150}, new int[]{360, 140},
                             new int[]{430, 158}, 5)
             };
+            levels[0].difficulty = 1;
+            levels[1].difficulty = 1;
+            levels[2].difficulty = 2;
+            levels[3].difficulty = 2;
+            levels[4].difficulty = 2;
+            levels[5].difficulty = 2;
+            levels[6].difficulty = 3;
+            levels[7].difficulty = 3;
+            return levels;
         }
 
         public int floorColor(int tx, int ty) {
@@ -3276,7 +3897,7 @@ public class GameView extends View {
             this.code = level.code;
             this.target = level.valveTarget;
             if (type == TYPE_SIMON) {
-                sequence = new int[4];
+                sequence = new int[3 + level.difficulty];
                 for (int i = 0; i < sequence.length; i++) {
                     sequence[i] = rng.nextInt(4);
                 }
