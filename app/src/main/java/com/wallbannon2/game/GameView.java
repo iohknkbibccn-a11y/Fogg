@@ -137,10 +137,15 @@ public class GameView extends View {
         fill(color);
         p.setAntiAlias(true);
         p.setSubpixelText(true);
-        p.setTextSize(size);
+        p.setTextSize(size * 1.2f);
         g.drawText(s, x, y, p);
         p.setAntiAlias(false);
         p.setSubpixelText(false);
+    }
+
+    private void textShadow(String s, int x, int y, int size, int color) {
+        text(s, x + 1, y + 1, size, 0xff000000);
+        text(s, x, y, size, color);
     }
 
     private void box(int x, int y, int w, int h, int bg, int edge) {
@@ -289,7 +294,7 @@ public class GameView extends View {
             noise = Math.max(0, noise - dt * 2.2f);
         }
         px = clamp(px, 26, 454);
-        py = clamp(py, 66, 207);
+        py = clamp(py, 66, 196);
 
         if (lamp && battery > 0) battery -= dt * 1.25f;
         if (battery <= 0) {
@@ -314,6 +319,11 @@ public class GameView extends View {
             audio.heartbeat(1f - md / 140f, now);
         }
         audio.setTension(monster.alert ? 1f : 0f);
+
+        // Walking into the open portal finishes the level.
+        if (hasItem && puzzleSolved && py < 80 && px > 218 && px < 294) {
+            completeLevel();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -373,7 +383,7 @@ public class GameView extends View {
             return puzzleSolved ? "МЕХАНИЗМ РАЗБЛОКИРОВАН" : "ДЕЙСТВИЕ: МЕХАНИЗМ";
         }
         if (dist(px, py, 256, 66) < 44) {
-            return hasItem && puzzleSolved ? "ДЕЙСТВИЕ: ВЫХОД" : "ВЫХОД ЗАПЕРТ";
+            return hasItem && puzzleSolved ? "ПОРТАЛ ОТКРИТ — ЗАХОДИ!" : "ПОРТАЛ ЗАПЕРТ";
         }
         if (dist(px, py, level.lockerPos[0] + 20, level.lockerPos[1] + 30) < 38) {
             return "ДЕЙСТВИЕ: СПРЯТАТЬСЯ";
@@ -388,14 +398,14 @@ public class GameView extends View {
     private void drawScene(long now) {
         g.drawColor(0xff101613);
         drawFloor();
-        drawWalls();
+        drawWalls(now);
         drawDecor();
         drawProps(now);
         drawParticles(now);
         drawMonster(now);
         drawBanana();
         drawAmbientFx(now);
-        drawDarkness();
+        drawDarkness(now);
         drawHUD(now);
         if (bag) drawInventory();
         if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
@@ -433,7 +443,7 @@ public class GameView extends View {
         }
     }
 
-    private void drawWalls() {
+    private void drawWalls(long now) {
         rect(0, 0, 480, 58, level.wallColor(2));
         rect(0, 58, 18, 212, level.wallColor(2));
         rect(462, 58, 18, 212, level.wallColor(2));
@@ -460,7 +470,7 @@ public class GameView extends View {
         rect(134, 83, 2, 5, level.wallColor(2));
         rect(323, 65, 3, 10, level.wallColor(1));
         rect(224, 197, 3, 8, level.wallColor(1));
-        drawDoor();
+        drawDoor(now);
         // Pipes along the walls.
         rect(25, 65, 4, 150, level.wallColor(0));
         rect(26, 65, 2, 150, level.wallColor(3));
@@ -471,20 +481,63 @@ public class GameView extends View {
             dot(23 + i * 50, 55, level.accent);
             dot(23 + i * 50, 257, level.accent);
         }
+        // Brick pattern on the top wall.
+        for (int row = 0; row < 5; row++) {
+            int by = 8 + row * 9;
+            for (int bx = -12; bx < 480; bx += 24) {
+                int ox = (row % 2) * 12;
+                rect(bx + ox, by, 22, 7, level.wallColor((row + bx / 24) & 3));
+                rect(bx + ox, by, 22, 1, level.wallColor(3));
+            }
+        }
+        // Baseboard along the floor and wall torches.
+        rect(18, 250, 444, 4, level.wallColor(1));
+        rect(18, 250, 444, 1, level.accent);
+        drawTorch(70, 70, now);
+        drawTorch(410, 70, now);
     }
 
-    private void drawDoor() {
+    private void drawTorch(int x, int y, long now) {
+        rect(x - 2, y, 4, 12, level.wallColor(2));
+        rect(x - 4, y - 4, 8, 5, 0xff2a211a);
+        int f = (int) ((now / 90) % 3);
+        rect(x - 3, y - 10 - f, 6, 7 + f, 0xffff7a2f);
+        rect(x - 2, y - 12 - f, 4, 6, level.accent);
+        dot(x - 1, y - 14 - f, 0xfffff0c0);
+        if ((now / 300) % 2 == 0) dot(x + 5, y - 8, level.accent);
+    }
+
+    private void drawDoor(long now) {
         boolean open = hasItem && puzzleSolved;
+        // Stone arch around the doorway.
+        rect(214, 40, 8, 34, level.wallColor(1));
+        rect(290, 40, 8, 34, level.wallColor(1));
+        rect(214, 36, 84, 6, level.wallColor(3));
+        rect(222, 42, 4, 28, level.accent);
+        rect(286, 42, 4, 28, level.accent);
         rect(226, 58, 60, 5, level.wallColor(3));
         rect(229, 62, 54, 3, 0xff242b27);
-        rect(230, 65, 52, 3, open ? 0xff477a54 : 0xff713d35);
-        for (int x = 230; x < 282; x += 8) {
-            rect(x, 66, 4, 2, open ? 0xff9fe0a8 : level.accent);
+        if (open) {
+            // Swirling portal: pulsing rings and orbiting sparks.
+            for (int i = 3; i >= 0; i--) {
+                int r = 20 - i * 4 + (int) (Math.sin(now / 180.0 + i) * 2);
+                fill(((0x40 + i * 0x20) << 24) | (level.accent & 0x00ffffff));
+                g.drawCircle(256, 82, r, p);
+            }
+            fill(level.accent);
+            g.drawCircle(256, 82, 7, p);
+            for (int i = 0; i < 6; i++) {
+                double a = now / 300.0 + i * Math.PI / 3;
+                dot(256 + (int) (Math.cos(a) * 22), 82 + (int) (Math.sin(a) * 14), 0xffffffff);
+            }
+            textShadow("ПОРТАЛ", 236, 50, 8, 0xffd8ffe8);
+        } else {
+            rect(230, 65, 52, 3, 0xff713d35);
+            for (int x = 230; x < 282; x += 8) {
+                rect(x, 66, 4, 2, level.accent);
+            }
+            text("ЗАКРЫТО", 234, 50, 7, 0xffe0c9a0);
         }
-        rect(206, 35, 100, 10, 0xff18241d);
-        rect(208, 37, 96, 6, open ? 0xff42684b : 0xff5a4a3a);
-        text(open ? "EXIT OPEN" : "EXIT LOCKED", 218, 44, 6,
-                open ? 0xffc5e7b4 : 0xffe0c9a0);
     }
 
     /** Biome-specific decorative props. */
@@ -888,6 +941,9 @@ public class GameView extends View {
         if (monster.alert && state == ST_PLAY) {
             text("!", (int) monster.x - 2, (int) monster.y - 33, 10, 0xffff5948);
         }
+        if (monster.state == 3 && state == ST_PLAY) {
+            text("?", (int) monster.x - 2, (int) monster.y - 33, 10, 0xffffd36a);
+        }
         if (noise > 0.65f && !hiding) {
             int radius = 8 + (int) ((now / 70) % 5);
             p.setStyle(Paint.Style.STROKE);
@@ -902,13 +958,13 @@ public class GameView extends View {
             rect(x, y, 3, 2, 0xff242b25);
             dot(x + 1, y, 0xff5a5140);
         }
-        if (hiding) text("ТЫ В УКРЫТИИ — НЕ ШУМИ", 150, 56, 8, 0xffa9d9a1);
+        if (hiding) textShadow("ТЫ В УКРЫТИИ — НЕ ШУМИ", 150, 56, 8, 0xffa9d9a1);
         else if (monster.alert && state == ST_PLAY) {
-            text("ОПАСНОСТЬ: ОН ЗНАЕТ, ГДЕ ТЫ", 132, 55, 7, 0xffff8a75);
+            textShadow("ОПАСНОСТЬ: ОН ЗНАЕТ, ГДЕ ТЫ", 132, 55, 7, 0xffff8a75);
         }
     }
 
-    private void drawDarkness() {
+    private void drawDarkness(long now) {
         int layer = g.saveLayer(18, 58, 480, 254, null);
         fill((level.darkness << 24) | 0x000000);
         g.drawRect(18, 58, 480, 254, p);
@@ -935,6 +991,18 @@ public class GameView extends View {
             g.drawCircle(px, py, 19, p);
             p.setXfermode(null);
         }
+        // Torch light pools and the open portal glow through the darkness.
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        p.setColor(Color.WHITE);
+        for (int i = 0; i < 2; i++) {
+            int tx = i == 0 ? 70 : 410;
+            int flick = 20 + (int) (Math.sin(now / 90.0 + i * 2) * 3);
+            g.drawCircle(tx, 74, flick, p);
+        }
+        if (hasItem && puzzleSolved) {
+            g.drawCircle(256, 82, 26, p);
+        }
+        p.setXfermode(null);
         g.restoreToCount(layer);
 
         rect(18, 58, 462, 2, 0x55000000);
@@ -950,22 +1018,25 @@ public class GameView extends View {
     private void drawHUD(long now) {
         rect(0, 0, 480, 20, 0xff090e0c);
         rect(0, 19, 480, 1, level.wallColor(3));
-        text("WALLBANNON2", 7, 14, 9, 0xfff0edcf);
-        text("УР. " + (levelIndex + 1) + " " + level.name, 132, 14, 8,
+        textShadow("WALLBANNON2", 7, 14, 9, 0xfff0edcf);
+        textShadow("УР. " + (levelIndex + 1) + " " + level.name, 132, 14, 8,
                 monster.alert ? 0xffff7869 : 0xffc0c7ad);
         text("БАТАРЕЯ", 374, 8, 6, 0xffe0ddc4);
         rect(374, 11, 88, 6, 0xff343c35);
         rect(375, 12, (int) (86 * clamp(battery / 100, 0, 1)), 4,
                 battery > 25 ? 0xffa4c96b : 0xffe05a49);
 
-        text(hasItem ? "ПРЕДМЕТ: " + level.itemName : "ПРЕДМЕТ: НЕ НАЙДЕН", 8, 32, 7,
+        textShadow(hasItem ? "ПРЕДМЕТ: " + level.itemName : "ПРЕДМЕТ: НЕ НАЙДЕН", 8, 32, 7,
                 hasItem ? 0xffa9d987 : 0xffffd36a);
-        text(puzzleSolved ? "МЕХАНИЗМ: РАЗБЛОКИРОВАН" : "МЕХАНИЗМ: ЗАПЕРТ", 8, 43, 7,
+        textShadow(puzzleSolved ? "МЕХАНИЗМ: РАЗБЛОКИРОВАН" : "МЕХАНИЗМ: ЗАПЕРТ", 8, 43, 7,
                 puzzleSolved ? 0xff8bd58b : 0xffdc7967);
-        text("ЗАПИСКИ: " + notes, 374, 32, 7, 0xffc0c7ad);
+        textShadow("ЗАПИСКИ: " + notes, 374, 32, 7, 0xffc0c7ad);
+        String objective = !hasItem ? "ЦЕЛЬ: НАЙТИ " + level.itemName
+                : !puzzleSolved ? "ЦЕЛЬ: РАЗБЛОКИРОВАТЬ МЕХАНИЗМ" : "ЦЕЛЬ: ВОЙТИ В ПОРТАЛ";
+        textShadow(objective, 196, 43, 7, level.accent);
 
-        rect(0, 211, 480, 59, 0xc908100d);
-        rect(0, 211, 480, 1, level.wallColor(3));
+        rect(0, 214, 480, 56, 0x4908100d);
+        rect(0, 214, 480, 1, level.wallColor(3));
 
         fill(0x9c070d0b);
         g.drawCircle(54, 240, 25, p);
@@ -991,12 +1062,12 @@ public class GameView extends View {
 
         if (interactionHint && !bag && state == ST_PLAY
                 && (puzzle == null || !puzzle.active) && now >= noticeEnd) {
-            text(contextHint(), 116, 204, 7, 0xffd4d5b7);
+            textShadow(contextHint(), 116, 204, 7, 0xffd4d5b7);
         }
         if (now < noticeEnd && state == ST_PLAY) {
-            rect(74, 24, 332, 19, 0xec080f0c);
-            rect(74, 24, 332, 1, level.wallColor(3));
-            text(notice, 81, 37, 8, 0xffffedc9);
+            rect(54, 22, 372, 26, 0xec080f0c);
+            rect(54, 22, 372, 1, level.accent);
+            textShadow(notice, 61, 40, 8, 0xffffedc9);
         }
     }
 
@@ -1007,7 +1078,7 @@ public class GameView extends View {
         line(x + 3, y + 3, r - 4, y + 3, 0xffa0aa86);
         line(x + 3, b - 4, r - 4, b - 4, 0xff18231d);
         int size = label.length() > 7 ? 7 : 9;
-        p.setTextSize(size);
+        p.setTextSize(size * 1.2f);
         float width = p.measureText(label);
         text(label, (int) (x + ((r - x) - width) / 2), y + 16, size, 0xfffff1d5);
     }
@@ -1148,7 +1219,7 @@ public class GameView extends View {
         switch (state) {
             case ST_INTRO: {
                 rect(0, 0, 480, 270, 0xe0000000);
-                text("УРОВЕНЬ " + (levelIndex + 1), 170, 70, 22, level.accent);
+                textShadow("УРОВЕНЬ " + (levelIndex + 1), 170, 70, 22, level.accent);
                 text(level.name, 190, 96, 16, 0xfff0edcf);
                 text(level.subtitle, 190, 114, 8, 0xffa9b29c);
                 text(level.intro, 40, 142, 7, 0xffd5d9bd);
@@ -1162,7 +1233,7 @@ public class GameView extends View {
             }
             case ST_DEAD: {
                 rect(0, 0, 480, 270, 0xe9000000);
-                text("ТЕБЯ НАШЛИ", 177, 100, 20, 0xffd94c42);
+                textShadow("ТЕБЯ НАШЛИ", 177, 100, 20, 0xffd94c42);
                 text("УРОВЕНЬ " + (levelIndex + 1) + ": " + level.name,
                         150, 122, 8, 0xffd7d1b8);
                 text("БАНАН НЕ ПЕРЕЖИЛ ЭТУ НОЧЬ", 142, 138, 7, 0xffd7d1b8);
@@ -1173,7 +1244,7 @@ public class GameView extends View {
             }
             case ST_LEVEL_DONE: {
                 rect(0, 0, 480, 270, 0xe0000000);
-                text("УРОВЕНЬ " + (levelIndex + 1) + " ПРОЙДЕН", 110, 92, 18, 0xffa9d987);
+                textShadow("УРОВЕНЬ " + (levelIndex + 1) + " ПРОЙДЕН", 110, 92, 18, 0xffa9d987);
                 text(level.name, 200, 116, 12, 0xfff0edcf);
                 int secs = (int) levelTime;
                 text("ВРЕМЯ: " + secs / 60 + ":" + (secs % 60 < 10 ? "0" : "") + secs % 60,
@@ -1189,7 +1260,7 @@ public class GameView extends View {
             }
             case ST_WON: {
                 rect(0, 0, 480, 270, 0xe8000000);
-                text("ТЫ ВЫБРАЛСЯ ИЗ ЗДАНИЯ!", 96, 92, 17, 0xffa9d987);
+                textShadow("ТЫ ВЫБРАЛСЯ ИЗ ЗДАНИЯ!", 96, 92, 17, 0xffa9d987);
                 text("ИГРА ПРОЙДЕНА", 180, 118, 12, 0xfff0edcf);
                 text("ВСЕ " + levels.length + " БИОМА ПРОЙДЕНЫ. ЗАПИСОК: " + notes,
                         96, 142, 8, 0xffc0c7ad);
@@ -1686,8 +1757,8 @@ public class GameView extends View {
                             0xffd2ad55, 0, 0xd9,
                             0, 31f,
                             Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
-                            new int[]{276, 211}, new int[]{86, 166}, new int[]{348, 184},
-                            new int[]{421, 178}, 0),
+                            new int[]{276, 190}, new int[]{86, 166}, new int[]{348, 140},
+                            new int[]{421, 158}, 0),
                     new LevelData(
                             "КОТЕЛЬНАЯ", "НОЧНАЯ СМЕНА 02",
                             "ПАР ИДЁТ ИЗ ТРУБ. ОТРЕГУЛИРУЙ ВЕНТИЛИ ПО ДАВЛЕНИЮ.",
@@ -1698,7 +1769,7 @@ public class GameView extends View {
                             0xffb56a3c, 1, 0xe2,
                             1, 36f,
                             Puzzle.TYPE_VALVES, "", new int[]{2, 0, 3},
-                            new int[]{96, 200}, new int[]{180, 150}, new int[]{360, 190},
+                            new int[]{96, 188}, new int[]{180, 150}, new int[]{360, 140},
                             new int[]{430, 120}, 1),
                     new LevelData(
                             "АРХИВ", "НОЧНАЯ СМЕНА 03",
@@ -1710,8 +1781,8 @@ public class GameView extends View {
                             0xff9a7ad2, 2, 0xe6,
                             2, 34f,
                             Puzzle.TYPE_CODE, "3147", new int[]{0, 0, 0},
-                            new int[]{70, 190}, new int[]{110, 150}, new int[]{350, 195},
-                            new int[]{420, 180}, 2),
+                            new int[]{70, 186}, new int[]{110, 150}, new int[]{350, 140},
+                            new int[]{420, 158}, 2),
                     new LevelData(
                             "ЛАБОРАТОРИЯ", "НОЧНАЯ СМЕНА 04",
                             "СПОРЫ В ВОЗДУХЕ. ТУТ ОН БЫСТРЕЕ. НУЖНА КАРТА ДОСТУПА.",
@@ -1722,7 +1793,7 @@ public class GameView extends View {
                             0xff6ad2a0, 3, 0xe9,
                             3, 40f,
                             Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
-                            new int[]{400, 200}, new int[]{80, 150}, new int[]{200, 200},
+                            new int[]{400, 188}, new int[]{80, 150}, new int[]{200, 140},
                             new int[]{430, 90}, 3),
                     new LevelData(
                             "МАШИННЫЙ ЗАЛ", "НОЧНАЯ СМЕНА 05",
@@ -1734,7 +1805,7 @@ public class GameView extends View {
                             0xffff7a3c, 4, 0xec,
                             1, 44f,
                             Puzzle.TYPE_VALVES, "", new int[]{3, 1, 2},
-                            new int[]{60, 200}, new int[]{240, 160}, new int[]{330, 195},
+                            new int[]{60, 188}, new int[]{240, 160}, new int[]{330, 140},
                             new int[]{430, 130}, 4),
                     new LevelData(
                             "ЧЕРДАК", "ФИНАЛЬНЫЙ ВЫХОД",
@@ -1746,8 +1817,8 @@ public class GameView extends View {
                             0xffd2d2ff, 5, 0xf0,
                             2, 48f,
                             Puzzle.TYPE_CODE, "7259", new int[]{0, 0, 0},
-                            new int[]{240, 200}, new int[]{120, 150}, new int[]{360, 190},
-                            new int[]{430, 180}, 5)
+                            new int[]{240, 188}, new int[]{120, 150}, new int[]{360, 140},
+                            new int[]{430, 158}, 5)
             };
         }
 
@@ -1766,28 +1837,38 @@ public class GameView extends View {
      * and chases the player. Hiding breaks direct detection.
      */
     static class Monster {
-
         public float x, y;
         public boolean alert;
         public float pulse, breath;
+        public int state; // 0 wander, 1 investigate, 2 chase, 3 search
+
+        private static final int WANDER = 0, INVESTIGATE = 1, CHASE = 2, SEARCH = 3;
 
         private final int kind;
         private final float baseSpeed;
         private final Random rng;
+        private final float visionLit, visionDark, hearRange;
 
         private float targetX, targetY;
-        private float lostSightTime, wanderTimer;
+        private float lastKnownX, lastKnownY;
+        private float lostSight, searchTimer, wanderTimer;
         private long nextWanderAt;
-        private float investigateTimer;
 
         public Monster(LevelData level, long seed) {
             this.kind = level.monsterKind;
             this.baseSpeed = level.monsterSpeed;
             this.rng = new Random(seed);
-            this.x = 405;
-            this.y = 86;
-            this.targetX = x;
-            this.targetY = y;
+            if (kind == 1) {        // Crawler: hearing is better than eyes
+                visionLit = 130; visionDark = 55; hearRange = 265;
+            } else if (kind == 2) { // Watcher: balanced senses
+                visionLit = 175; visionDark = 90; hearRange = 215;
+            } else {                // Stalker: sharp eyes
+                visionLit = 205; visionDark = 80; hearRange = 170;
+            }
+            this.x = 405; this.y = 86;
+            this.targetX = x; this.targetY = y;
+            this.lastKnownX = x; this.lastKnownY = y;
+            this.state = WANDER;
         }
 
         public int getKind() {
@@ -1795,12 +1876,16 @@ public class GameView extends View {
         }
 
         public float distanceTo(float px, float py) {
-            float dx = px - x, dy = py - y;
+            return distTo(px, py);
+        }
+
+        private float distTo(float tx, float ty) {
+            float dx = tx - x, dy = ty - y;
             return (float) Math.sqrt(dx * dx + dy * dy);
         }
 
         /**
-         * @return true when the monster catches the player this frame.
+         * Senses the player, picks a state and moves. Returns true on a catch.
          */
         public boolean update(float dt, long now, float px, float py, float noise,
                               boolean lit, boolean hiding) {
@@ -1808,55 +1893,98 @@ public class GameView extends View {
             breath += dt * (alert ? 8f : 2.0f);
 
             if (hiding) {
-                alert = false;
-                lostSightTime += dt;
-                wander(dt, now);
+                // Hiding breaks detection; the monster searches nearby then wanders.
+                if (state == CHASE) {
+                    state = SEARCH;
+                    searchTimer = 2.5f;
+                }
+                alert = state != WANDER;
+                wanderStep(dt, now);
+                moveToward(targetX, targetY, baseSpeed * 0.3f, dt);
                 return false;
             }
 
             float d = distanceTo(px, py);
-            boolean heard = noise > 0.42f && d < 235;
+            boolean canSee = (lit && d < visionLit) || d < visionDark;
+            boolean canHear = (noise > 0.42f && d < hearRange)
+                    || (noise > 0.15f && d < hearRange * 0.45f);
 
-            if (lit || heard) {
-                targetX = px;
-                targetY = py;
-                lostSightTime = 0;
-                investigateTimer = 2.4f;
-                alert = true;
+            if (canSee || canHear) {
+                lastKnownX = px;
+                lastKnownY = py;
+                lostSight = 0;
+                if (canSee || state == CHASE || state == SEARCH) {
+                    state = CHASE;
+                } else {
+                    // Heard something: go and investigate instead of instant chase.
+                    state = INVESTIGATE;
+                    targetX = px;
+                    targetY = py;
+                }
             } else {
-                lostSightTime += dt;
-                investigateTimer = Math.max(0, investigateTimer - dt);
-                if (lostSightTime > 1.15f) alert = false;
+                lostSight += dt;
+                if (state == CHASE && lostSight > 0.8f) {
+                    state = SEARCH;
+                    searchTimer = 3.5f;
+                }
             }
 
-            if (!alert) wander(dt, now);
-
-            float goalX = alert ? targetX : this.targetX;
-            float goalY = alert ? targetY : this.targetY;
-            float gx = goalX - x, gy = goalY - y;
-            float gd = (float) Math.sqrt(gx * gx + gy * gy);
-            float speed = alert ? baseSpeed : baseSpeed * 0.34f;
-            if (heard && alert) speed += 8;
-            if (gd > 2) {
-                x += gx / gd * speed * dt;
-                y += gy / gd * speed * dt;
+            float speed;
+            switch (state) {
+                case CHASE:
+                    targetX = lastKnownX;
+                    targetY = lastKnownY;
+                    speed = baseSpeed * (canHear ? 1.3f : 1.12f);
+                    break;
+                case SEARCH:
+                    targetX = lastKnownX;
+                    targetY = lastKnownY;
+                    speed = baseSpeed * 0.8f;
+                    searchTimer -= dt;
+                    if (searchTimer <= 0 || distTo(targetX, targetY) < 6) {
+                        state = WANDER;
+                        wanderTimer = 0;
+                        nextWanderAt = 0;
+                    }
+                    break;
+                case INVESTIGATE:
+                    speed = baseSpeed * 0.7f;
+                    if (distTo(targetX, targetY) < 6) {
+                        state = SEARCH;
+                        searchTimer = 2.5f;
+                    }
+                    break;
+                default:
+                    wanderStep(dt, now);
+                    speed = baseSpeed * 0.34f;
+                    break;
             }
+            alert = state != WANDER;
+            moveToward(targetX, targetY, speed, dt);
             x = clamp(x, 25, 455);
-            y = clamp(y, 67, 207);
+            y = clamp(y, 67, 196);
 
-            // At arm's length the creature detects the player even in darkness.
-            if (d < 15.5f) return true;
-            return alert && d < 24f && heard;
+            if (d < 14) return true;
+            return state == CHASE && d < 22 && canHear;
         }
 
-        private void wander(float dt, long now) {
+        private void wanderStep(float dt, long now) {
             if (now >= nextWanderAt || wanderTimer <= 0) {
                 targetX = clamp(x + (rng.nextFloat() - 0.5f) * 190, 35, 445);
-                targetY = clamp(y + (rng.nextFloat() - 0.5f) * 120, 78, 235);
+                targetY = clamp(y + (rng.nextFloat() - 0.5f) * 110, 78, 185);
                 wanderTimer = 2.0f + rng.nextFloat() * 2.8f;
                 nextWanderAt = now + (long) (wanderTimer * 1000);
             }
             wanderTimer -= dt;
+        }
+
+        private void moveToward(float tx, float ty, float speed, float dt) {
+            float gx = tx - x, gy = ty - y;
+            float gd = (float) Math.sqrt(gx * gx + gy * gy);
+            if (gd > 2) {
+                x += gx / gd * speed * dt;
+                y += gy / gd * speed * dt;
+            }
         }
 
         private static float clamp(float v, float a, float b) {
@@ -1864,18 +1992,6 @@ public class GameView extends View {
         }
     }
 
-    /**
-     * Unlock puzzles. Three minigames are supported:
-     *
-     * TYPE_CODE   - 4-digit code lock. Buttons 0-3 increase digits, 4-7 decrease,
-     *               8 confirms, 9 closes the panel.
-     * TYPE_VALVES - 3 pressure valves, each cycles 0..3. Buttons 0-2 cycle a valve,
-     *               9 closes. Match the target pressure shown on the plaque.
-     * TYPE_SIMON  - repeat the flashing sequence of 4 tiles. Buttons 0-3 are the
-     *               tiles, 9 closes. The panel calls tick() every frame.
-     *
-     * The view owns drawing; this class owns only the logic and state.
-     */
     static class Puzzle {
 
         public static final int TYPE_CODE = 1;
