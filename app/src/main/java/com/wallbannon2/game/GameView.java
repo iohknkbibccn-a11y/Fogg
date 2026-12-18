@@ -19,7 +19,7 @@ import java.util.HashMap;
 import java.util.Random;
 
 /*
- * WALLBANNON2 — pixel-art horror with 6 biomes, puzzles and level progression.
+ * WALLBANNON2 — pixel-art horror with 11 biomes, puzzles and level progression.
  * Logical render target: 480x270. Nearest-neighbour scaling keeps pixels crisp.
  * All graphics and sounds are generated in code; no external assets required.
  *
@@ -63,6 +63,9 @@ public class GameView extends View {
     // World objects.
     private Monster monster;
     private Puzzle puzzle;
+    private boolean usePixelMonsterModels = true;
+    private boolean usePixelPlayerModel = true;
+    private boolean usePixelItemModels = true;
 
     // Multi-touch input: one finger steers, another holds RUN or taps actions.
     private final HashMap<Integer, float[]> activeTouches = new HashMap<>();
@@ -208,7 +211,9 @@ public class GameView extends View {
         lightningAt = 0;
         levelTime = 0;
         monster = new Monster(level, 7219 + index * 131);
-        puzzle = new Puzzle(level);
+        long puzzleSeed = SystemClock.uptimeMillis() * 31L
+                + new Random().nextLong() + index * 7919L;
+        puzzle = new Puzzle(level, puzzleSeed);
         left = right = up = down = false;
         activeTouches.clear();
         joystickPointer = -1;
@@ -289,7 +294,7 @@ public class GameView extends View {
             updatePlay(dt, now);
         }
         if (puzzle != null && !paused) puzzle.tick(now);
-        if (state == ST_PLAY && !paused && levelIndex == 7 && now >= nextLightningAt) {
+        if (state == ST_PLAY && !paused && levelIndex == levels.length - 1 && now >= nextLightningAt) {
             lightningAt = now;
             nextLightningAt = now + 12000 + (levelIndex * 977) % 5000;
             audio.sting(0.3f);
@@ -341,7 +346,10 @@ public class GameView extends View {
         boolean caught = monster.update(dt, now, px, py, noise, lit, hiding || bag
                 || (puzzle != null && puzzle.active));
         if (caught) hurt(now);
-        if (monster.alert && !wasAlert) audio.alert();
+        if (monster.alert && !wasAlert) {
+            audio.alert();
+            audio.monsterVoice(monster.getKind());
+        }
         wasAlert = monster.alert;
 
         float md = monster.distanceTo(px, py);
@@ -373,7 +381,7 @@ public class GameView extends View {
             noteFound = true;
             notes++;
             if (puzzle.isCode()) {
-                say("ЗАПИСКА: КОД " + level.code);
+                say("ЗАПИСКА: КОД " + puzzle.codeText());
             } else {
                 say("ЗАПИСКА: " + level.puzzleHint);
             }
@@ -564,6 +572,74 @@ public class GameView extends View {
                 }
                 drawBarrel(250, 170);
                 break;
+            case 7: // Mycelium: luminous mushrooms, roots and spore shelves.
+                for (int i = 0; i < 5; i++) {
+                    int mx = 55 + i * 88;
+                    int mh = 18 + (i * 13) % 24;
+                    rect(mx, 150 - mh, 5, mh, 0xffb8c8a0);
+                    rect(mx - 10, 142 - mh, 25, 7, 0xff4f7848);
+                    rect(mx - 7, 139 - mh, 19, 4, 0xff8ad26a);
+                    dot(mx - 3, 141 - mh, 0xffd8f4b0);
+                    dot(mx + 7, 143 - mh, 0xffd8f4b0);
+                    for (int r = 0; r < 3; r++) {
+                        line(mx + 2, 150 - mh + r * 5, mx - 5 + r * 4, 158,
+                                0xff385444);
+                    }
+                }
+                for (int i = 0; i < 8; i++) {
+                    int sx = 35 + (i * 67 + (int) (now / 100)) % 410;
+                    int sy = 80 + (i * 31 + (int) (now / 170)) % 120;
+                    dot(sx, sy, 0x998ad26a);
+                }
+                drawSpecimenJars(220, 200);
+                break;
+            case 8: // Server hall: racks, blinking LEDs and digital rain.
+                for (int i = 0; i < 4; i++) {
+                    int rx = 48 + i * 100;
+                    rect(rx, 82,  60, 92, 0xff101a22);
+                    rect(rx + 3, 85, 54, 86, 0xff263d4c);
+                    for (int row = 0; row < 8; row++) {
+                        rect(rx + 7, 89 + row * 9, 46, 6, 0xff101a22);
+                        for (int led = 0; led < 4; led++) {
+                            int on = (int) ((now / 180 + row * 3 + led + i) % 5);
+                            dot(rx + 11 + led * 10, 92 + row * 9,
+                                    on == 0 ? 0xff6ad2e0 : on == 1 ? 0xffa9d987 : 0xff3a5a6a);
+                        }
+                    }
+                    line(rx + 27, 174, rx + 27, 202, 0xff1b2a34);
+                    line(rx + 27, 202, rx + 45, 214, 0xff1b2a34);
+                }
+                for (int i = 0; i < 12; i++) {
+                    int dx = 30 + (i * 43) % 420;
+                    int dy = 62 + (int) ((now / 55 + i * 17) % 180);
+                    rect(dx, dy, 2, 5, 0x666ad2e0);
+                }
+                break;
+            case 9: // Reactor core: molten channels, pistons and heat vents.
+                for (int i = 0; i < 4; i++) {
+                    int cx = 70 + i * 105;
+                    rect(cx, 100, 58, 74, 0xff241816);
+                    rect(cx + 4, 104, 50, 66, 0xff3b2520);
+                    fill(0xff7a2f14);
+                    g.drawCircle(cx + 29, 137, 20, p);
+                    fill(0xffff7a3c);
+                    g.drawCircle(cx + 29, 137, 13 + (int) (Math.sin(now / 180.0 + i) * 2), p);
+                    fill(0xffffd36a);
+                    g.drawCircle(cx + 29, 137, 6, p);
+                    for (int b = 0; b < 6; b++) {
+                        double a = b * Math.PI / 3 + now / 1800.0;
+                        line(cx + 29, 137, cx + 29 + (int) (Math.cos(a) * 25),
+                                137 + (int) (Math.sin(a) * 25), 0xff684238);
+                    }
+                    rect(cx + 8, 184, 42, 5, 0xff160e0c);
+                }
+                for (int i = 0; i < 9; i++) {
+                    int fx = 35 + (i * 59 + (int) (now / 100)) % 410;
+                    int fy = 220 - (int) ((now / 65 + i * 13) % 130);
+                    dot(fx, fy, 0xffff7a3c);
+                    dot(fx + 1, fy + 2, 0xff7a2f14);
+                }
+                break;
             default: // Attic: roof beams and moonlight.
                 for (int i = 0; i < 3; i++) {
                     rect(60 + i * 150, 58, 8, 130, 0xff2a2a36);
@@ -644,6 +720,33 @@ public class GameView extends View {
                 rect(fx, 176, 14, 4, 0xff1a2a30);
                 dot(fx + 14, 177, 0xff1a2a30);
                 line(fx - 4, 178, fx, 178, 0xff1a2a30);
+                break;
+            case 7: // Spores whisper and drift through the mycelium.
+                for (int i = 0; i < 9; i++) {
+                    int sx = 35 + (i * 61 + (int) (now / 80)) % 410;
+                    int sy = 90 + (i * 23 + (int) (now / 130)) % 110;
+                    dot(sx, sy, 0xffb4e88a);
+                    dot(sx + 1, sy + 1, 0x554f7848);
+                }
+                if ((now / 1200) % 3 == 0) text("ОН ДЫШИТ...", 190, 140, 6, 0xff8ad26a);
+                break;
+            case 8: // Digital glitches and a watching scan line.
+                if ((now / 700) % 4 == 0) text("ACCESS?", 190, 140, 7, 0xff6ad2e0);
+                for (int i = 0; i < 5; i++) {
+                    int gy = 82 + i * 27;
+                    int gx = 40 + (int) ((now / 90 + i * 31) % 350);
+                    rect(gx, gy, 24 + i * 5, 1, 0x556ad2e0);
+                }
+                line(30, 110 + (int) ((now / 40) % 120), 450,
+                        110 + (int) ((now / 40) % 120), 0x334ad2e0);
+                break;
+            case 9: // Heat distortion and sparks around the reactor.
+                for (int i = 0; i < 8; i++) {
+                    int hx = 40 + (i * 71 + (int) (now / 120)) % 400;
+                    int hy = 200 - (int) ((now / 90 + i * 11) % 100);
+                    dot(hx, hy, 0xffffa04a);
+                }
+                if ((now / 500) % 3 == 0) text("ЖАРКО", 210, 140, 7, 0xff7a2f14);
                 break;
             default: // Fresh scratches on the attic walls.
                 for (int i = 0; i < 4; i++) {
@@ -746,7 +849,7 @@ public class GameView extends View {
         for (int i = 0; i < 3; i++) line(390 + i * 3, 150, 386 + i * 3, 162, 0xff3a1f1c);
         text("ПОМОГИ", 146, 100, 6, 0xff5a2420);
         // Moss in damp biomes.
-        if (level.particleKind == 2 || level.particleKind == 6) {
+        if (level.particleKind == 2 || level.particleKind == 6 || level.particleKind == 7) {
             for (int i = 0; i < 20; i++) {
                 int mx = 24 + (i * 71) % 430;
                 int my = 64 + (i * 37) % 120;
@@ -895,6 +998,30 @@ public class GameView extends View {
                     if ((now / 600 + i) % 3 == 0) line(wx + 4, 58, wx + 20, 58, 0x334a5a6a);
                 }
                 break;
+            case 7:
+                for (int i = 0; i < 7; i++) {
+                    int rx = 35 + i * 65;
+                    line(rx, 42, rx + 8, 58, 0xff385444);
+                    line(rx + 8, 58, rx + 3, 64, 0xff54734f);
+                    dot(rx + 3, 64, 0xff8ad26a);
+                }
+                break;
+            case 8:
+                for (int i = 0; i < 7; i++) {
+                    int cx = 40 + i * 62;
+                    line(cx, 44, cx + 20, 52, 0xff1b2a34);
+                    line(cx + 20, 52, cx + 20, 62, 0xff405a70);
+                    dot(cx + 20, 62, 0xff6ad2e0);
+                }
+                break;
+            case 9:
+                for (int i = 0; i < 6; i++) {
+                    int hx = 45 + i * 72;
+                    line(hx, 44, hx + 12, 54, 0xff7a2f14);
+                    line(hx + 12, 54, hx + 5, 62, 0xffff7a3c);
+                    if ((now / 300 + i) % 4 == 0) dot(hx + 5, 62, 0xffffd36a);
+                }
+                break;
             default:
                 for (int i = 0; i < 5; i++) {
                     int tx = 44 + i * 94;
@@ -934,7 +1061,7 @@ public class GameView extends View {
         for (int i = 0; i < 3; i++) {
             line(280 + i * 9, 110, 284 + i * 9, 116, 0x221a140e);
         }
-        if (levelIndex == 5 || levelIndex == 7) {
+        if (levelIndex == 5 || levelIndex == levels.length - 1) {
             for (int i = 0; i < 10; i++) {
                 int bx = 90 + i * 30;
                 int by = 224 - (i % 3) * 9;
@@ -986,12 +1113,14 @@ public class GameView extends View {
     private void drawScene(long now) {
         g.drawColor(0xff101613);
         drawFloor(now);
+        drawBiomeFloorArt(now);
         drawWalls(now);
         drawDecor();
         drawClutter(now);
         drawProps(now);
         drawGrimeAndDecals(now);
         drawWallDetails(now);
+        drawBiomeWallArt(now);
         drawBiomeDetails(now);
         drawCreepyDecals(now);
         drawCeilingStains(now);
@@ -1091,7 +1220,7 @@ public class GameView extends View {
                 line(px + 1, py + 2, px + 4, py + 2, 0xff6a6250);
             }
         }
-        if (levelIndex == 5 || levelIndex == 7) {
+        if (levelIndex == 5 || levelIndex == levels.length - 1) {
             for (int i = 0; i < 6; i++) {
                 int bx = 44 + i * 72;
                 int by = 100 + (i * 37) % 120;
@@ -1301,6 +1430,33 @@ public class GameView extends View {
                 drawCandles(200, 220);
                 drawDebris(130, 222);
                 break;
+            case 7:
+                drawShelfRow(30, 80);
+                drawSpecimenJars(220, 200);
+                drawMattress(250, 202);
+                drawCandles(390, 210);
+                drawMushroomCluster(105, 184, now0());
+                drawMushroomCluster(385, 184, now0());
+                drawFungalLamp(180, 72, now0());
+                break;
+            case 8:
+                drawGeneratorDecor(48, 194);
+                drawCabinet(345, 75);
+                drawCrates(340, 190);
+                drawToolRack(220, 196);
+                drawServerRack(105, 82, now0());
+                drawServerRack(250, 82, now0());
+                drawServerCable(150, 176, 310, 214, now0());
+                break;
+            case 9:
+                drawFurnace(40, 90);
+                drawCoalPile(140, 220);
+                drawToolRack(240, 200);
+                drawCrates(340, 190);
+                drawReactor(175, 102, now0());
+                drawLavaCrack(70, 218);
+                drawLavaCrack(300, 224);
+                break;
             default:
                 drawMattress(60, 218);
                 drawBoxes(360, 200);
@@ -1445,6 +1601,159 @@ public class GameView extends View {
         dot(x + 26, y + 1, 0xff6a5a3a);
         if ((now0() / 500) % 3 == 0) dot(x + 14, y + 6, 0x334a5a6a);
         dot(x + 30, y + 5, 0xff2a2418);
+    }
+
+    private void drawMushroomCluster(int x, int y, long now) {
+        rect(x - 18, y + 17, 42, 4, 0x44000000);
+        for (int i = 0; i < 4; i++) {
+            int mx = x - 13 + i * 9;
+            int mh = 12 + (i * 7) % 17;
+            int sway = (int) (Math.sin(now / 500.0 + i) * 2);
+            rect(mx + sway, y + 15 - mh, 4, mh, 0xffc8d8b0);
+            rect(mx + 1 + sway, y + 15 - mh, 2, mh, 0xff8aa878);
+            int cap = 7 + i % 3;
+            rect(mx - cap + sway, y + 12 - mh, cap * 2, 4, 0xff4f7848);
+            rect(mx - cap + 2 + sway, y + 9 - mh, cap * 2 - 4, 3, 0xff8ad26a);
+            dot(mx - 2 + sway, y + 10 - mh, 0xffd8f4b0);
+            dot(mx + 3 + sway, y + 11 - mh, 0xffb4e88a);
+            line(mx + 2 + sway, y + 16 - mh, mx - 4, y + 20, 0xff385444);
+            line(mx + 2 + sway, y + 16 - mh, mx + 8, y + 20, 0xff385444);
+        }
+        for (int i = 0; i < 6; i++) {
+            int sx = x - 20 + (i * 13 + (int) (now / 120)) % 42;
+            int sy = y - 12 - (int) ((now / 170 + i * 7) % 24);
+            dot(sx, sy, 0x998ad26a);
+        }
+        rect(x - 20, y + 19, 40, 2, 0xff26382b);
+        dot(x - 15, y + 18, 0xff8ad26a);
+        dot(x + 13, y + 18, 0xff8ad26a);
+    }
+
+    private void drawFungalLamp(int x, int y, long now) {
+        line(x, 58, x, y, 0xff385444);
+        int glow = (now / 350) % 2 == 0 ? 0xffb4e88a : 0xff6a9a5a;
+        rect(x - 9, y, 19, 5, 0xff26382b);
+        rect(x - 6, y + 2, 13, 3, glow);
+        fill(0x226ad26a);
+        g.drawCircle(x, y + 5, 17 + (int) (Math.sin(now / 300.0) * 2), p);
+        for (int i = 0; i < 4; i++) {
+            dot(x - 12 + i * 8, y + 12 + (i % 2) * 4, 0x668ad26a);
+        }
+    }
+
+    private void drawServerRack(int x, int y, long now) {
+        rect(x - 3, y + 91, 62, 4, 0x44000000);
+        rect(x, y, 56, 91, 0xff101a22);
+        rect(x + 3, y + 3, 50, 85, 0xff263d4c);
+        rect(x + 6, y + 6, 44, 79, 0xff101a22);
+        for (int row = 0; row < 9; row++) {
+            int ry = y + 9 + row * 8;
+            rect(x + 8, ry, 40, 6, 0xff1b2a34);
+            rect(x + 10, ry + 1, 23, 2, 0xff405a70);
+            for (int led = 0; led < 3; led++) {
+                int state = (int) ((now / 160 + row * 5 + led * 3) % 7);
+                int color = state == 0 ? 0xff6ad2e0 : state == 1 ? 0xffa9d987 : 0xff3a5a6a;
+                dot(x + 36 + led * 4, ry + 3, color);
+            }
+        }
+        rect(x + 8, y + 82, 40, 3, 0xff405a70);
+        for (int i = 0; i < 4; i++) {
+            line(x + 12 + i * 10, y + 91, x + 8 + i * 12, y + 101,
+                    0xff1b2a34);
+        }
+        if ((now / 600) % 4 == 0) {
+            rect(x + 12, y + 22, 30, 1, 0x886ad2e0);
+            rect(x + 18, y + 50, 22, 1, 0x886ad2e0);
+        }
+    }
+
+    private void drawServerCable(int x1, int y1, int x2, int y2, long now) {
+        line(x1, y1, x2, y2, 0xff101a22);
+        line(x1 + 1, y1 + 1, x2 + 1, y2 + 1, 0xff405a70);
+        for (int i = 0; i < 5; i++) {
+            int t = i * 20;
+            int cx = x1 + (x2 - x1) * t / 100;
+            int cy = y1 + (y2 - y1) * t / 100;
+            rect(cx - 2, cy - 2, 5, 5, 0xff263d4c);
+            dot(cx, cy, (now / 200 + i) % 3 == 0 ? 0xff6ad2e0 : 0xff3a5a6a);
+        }
+    }
+
+    private void drawReactor(int x, int y, long now) {
+        rect(x - 35, y + 78, 74, 5, 0x44000000);
+        rect(x - 30, y, 64, 78, 0xff241816);
+        rect(x - 26, y + 4, 56, 70, 0xff3b2520);
+        fill(0xff160e0c);
+        g.drawCircle(x + 2, y + 38, 25, p);
+        fill(0xff7a2f14);
+        g.drawCircle(x + 2, y + 38, 19, p);
+        fill(0xffff7a3c);
+        g.drawCircle(x + 2, y + 38, 12 + (int) (Math.sin(now / 160.0) * 2), p);
+        fill(0xffffd36a);
+        g.drawCircle(x + 2, y + 38, 5, p);
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4 + now / 2200.0;
+            int ex = x + 2 + (int) (Math.cos(a) * 27);
+            int ey = y + 38 + (int) (Math.sin(a) * 27);
+            line(x + 2, y + 38, ex, ey, 0xff684238);
+            dot(ex, ey, 0xffa06a48);
+        }
+        for (int i = 0; i < 4; i++) {
+            rect(x - 25 + i * 15, y + 5, 8, 4, 0xff684238);
+            dot(x - 22 + i * 15, y + 6, 0xffa06a48);
+        }
+        rect(x - 20, y + 68, 48, 5, 0xff160e0c);
+        for (int i = 0; i < 5; i++) {
+            int fx = x - 17 + i * 9;
+            int fh = 3 + (int) (Math.abs(Math.sin(now / 180.0 + i)) * 5);
+            rect(fx, y + 68 - fh, 3, fh, 0xffff7a3c);
+        }
+    }
+
+    private void drawLavaCrack(int x, int y) {
+        line(x, y, x + 9, y - 4, 0xff7a2f14);
+        line(x + 9, y - 4, x + 17, y + 2, 0xffff7a3c);
+        line(x + 17, y + 2, x + 25, y - 2, 0xff7a2f14);
+        line(x + 9, y - 4, x + 12, y + 7, 0xff7a2f14);
+        dot(x + 17, y + 2, 0xffffd36a);
+        dot(x + 12, y + 7, 0xffff7a3c);
+        rect(x - 3, y + 3, 32, 2, 0x551a0f0c);
+    }
+
+    private void drawSporeKeySprite(int cx, int cy, long now) {
+        rect(cx - 7, cy - 2, 12, 4, 0xff8ad26a);
+        rect(cx - 5, cy - 5, 8, 4, 0xffb4e88a);
+        rect(cx - 3, cy - 7, 4, 3, 0xffd8f4b0);
+        rect(cx + 3, cy + 1, 8, 2, 0xff6a9a5a);
+        rect(cx + 8, cy + 3, 2, 3, 0xff6a9a5a);
+        rect(cx + 5, cy + 3, 2, 2, 0xff6a9a5a);
+        dot(cx - 4, cy - 4, 0xffffffff);
+        dot(cx + 1, cy - 2, 0xff385444);
+        if ((now / 250) % 2 == 0) dot(cx - 8, cy - 6, 0xffb4e88a);
+    }
+
+    private void drawDigitalKeySprite(int cx, int cy, long now) {
+        rect(cx - 8, cy - 6, 16, 12, 0xff263d4c);
+        rect(cx - 6, cy - 4, 12, 8, 0xff6ad2e0);
+        rect(cx - 4, cy - 2, 5, 4, 0xffd8f4ff);
+        for (int i = 0; i < 4; i++) {
+            rect(cx - 5 + i * 3, cy + 3, 2, 1, 0xff101a22);
+        }
+        line(cx + 2, cy - 4, cx + 5, cy - 1, 0xff101a22);
+        line(cx + 5, cy - 1, cx + 2, cy + 2, 0xff101a22);
+        if ((now / 180) % 3 == 0) dot(cx + 7, cy - 7, 0xffffffff);
+    }
+
+    private void drawTitanKeySprite(int cx, int cy, long now) {
+        rect(cx - 9, cy - 4, 14, 8, 0xff684238);
+        rect(cx - 7, cy - 6, 10, 4, 0xff8a5c48);
+        rect(cx - 5, cy - 3, 6, 6, 0xff241816);
+        rect(cx + 3, cy - 2, 10, 4, 0xffa06a48);
+        rect(cx + 10, cy + 2, 3, 4, 0xff7a2f14);
+        rect(cx + 6, cy + 2, 3, 3, 0xff7a2f14);
+        dot(cx - 4, cy - 4, 0xffffd36a);
+        dot(cx + 5, cy - 1, 0xffff7a3c);
+        if ((now / 130) % 2 == 0) dot(cx + 1, cy - 7, 0xffff7a3c);
     }
 
     private void drawSarcophagus(int x, int y) {
@@ -1745,6 +2054,10 @@ public class GameView extends View {
     }
 
     private void drawItem(int x, int y, long now) {
+        if (usePixelItemModels) {
+            drawPixelItem(x, y, now);
+            return;
+        }
         float bob = (float) (Math.sin(now / 400.0) * 2);
         int cx = x, cy = (int) (y + bob);
         fill(0x22ffffff);
@@ -1763,7 +2076,28 @@ public class GameView extends View {
             case 4: drawKeySprite(cx, cy, 0xffb0b8c0); break;
             case 5: drawBoneKeySprite(cx, cy); break;
             case 6: drawCrankSprite(cx, cy); break;
+            case 7: drawSporeKeySprite(cx, cy, now); break;
+            case 8: drawDigitalKeySprite(cx, cy, now); break;
+            case 9: drawTitanKeySprite(cx, cy, now); break;
             default: drawKeySprite(cx, cy, 0xffe8c45c); break;
+        }
+    }
+
+    private void drawPixelItem(int x, int y, long now) {
+        float bob = (float) (Math.sin(now / 400.0) * 2);
+        int cx = x, cy = (int) (y + bob);
+        fill(0x22ffffff);
+        g.drawCircle(cx, cy, 13, p);
+        fill((0x18 << 24) | (level.accent & 0x00ffffff));
+        g.drawCircle(cx, cy, 17, p);
+        int index = Math.max(0, Math.min(ITEM_SPRITES.length - 1, levelIndex));
+        int frame = (int) ((now / 240) % 4);
+        drawPixelSprite(ITEM_SPRITES[index][frame], cx - 12, cy - 12,
+                ITEM_PALETTES[index]);
+        for (int i = 0; i < 3; i++) {
+            double a = now / 500.0 + i * 2.1;
+            dot(cx + (int) (Math.cos(a) * 14), cy + (int) (Math.sin(a) * 10),
+                    level.accent);
         }
     }
 
@@ -2033,6 +2367,30 @@ public class GameView extends View {
                     p.setStyle(Paint.Style.FILL);
                 }
                 break;
+            case 7: // Luminous spores.
+                for (int i = 0; i < 22; i++) {
+                    int x = 28 + (int) ((i * 37 + now / 100 * (i % 2 + 1)) % 425);
+                    int y = 66 + (int) ((i * 29 + now / 160) % 180);
+                    dot(x, y, 0x998ad26a);
+                    if (i % 4 == 0) dot(x + 1, y, 0xffd8f4b0);
+                }
+                break;
+            case 8: // Digital rain.
+                for (int i = 0; i < 24; i++) {
+                    int x = 25 + (i * 41) % 430;
+                    int y = 58 + (int) ((now / 45 + i * 19) % 190);
+                    rect(x, y, 2, 4 + i % 4, 0x556ad2e0);
+                    if (i % 5 == 0) dot(x, y + 5, 0xffd8f4ff);
+                }
+                break;
+            case 9: // Reactor embers and heat ash.
+                for (int i = 0; i < 26; i++) {
+                    int x = 25 + (i * 53 + (int) (now / 70)) % 430;
+                    int y = 248 - (int) ((now / 55 + i * 23) % 185);
+                    dot(x, y, i % 3 == 0 ? 0xffffd36a : 0xffff7a3c);
+                    if (i % 4 == 0) dot(x + 1, y + 2, 0xff7a2f14);
+                }
+                break;
             default: // dust
                 for (int i = 0; i < 15; i++) {
                     int x = 30 + (int) ((i * 31 + now / 160 * (i % 2 + 1)) % 420);
@@ -2044,6 +2402,144 @@ public class GameView extends View {
     }
 
     private void drawMonster(long now) {
+        if (monster == null) return;
+        if (!usePixelMonsterModels) {
+            drawMonsterProcedural(now);
+            return;
+        }
+        drawPixelMonsterModel(now);
+        drawMonsterPixelEffects(now);
+    }
+
+    private void drawPixelSprite(String[] rows, int x, int y, int[] palette) {
+        for (int row = 0; row < rows.length; row++) {
+            String source = rows[row];
+            int col = 0;
+            while (col < source.length()) {
+                char c = source.charAt(col);
+                if (c == '.' || c == ' ') {
+                    col++;
+                    continue;
+                }
+                int index = c - 'a';
+                if (index < 0 || index >= palette.length) {
+                    col++;
+                    continue;
+                }
+                int start = col;
+                while (col < source.length() && source.charAt(col) == c) col++;
+                rect(x + start, y + row, col - start, 1, palette[index]);
+            }
+        }
+    }
+
+    private void drawPixelSpriteScaled(String[] rows, int x, int y, int[] palette,
+                                       int scaleX, int scaleY) {
+        for (int row = 0; row < rows.length; row++) {
+            String source = rows[row];
+            int col = 0;
+            while (col < source.length()) {
+                char c = source.charAt(col);
+                if (c == '.' || c == ' ') {
+                    col++;
+                    continue;
+                }
+                int index = c - 'a';
+                if (index < 0 || index >= palette.length) {
+                    col++;
+                    continue;
+                }
+                int start = col;
+                while (col < source.length() && source.charAt(col) == c) col++;
+                rect(x + start * scaleX, y + row * scaleY,
+                        (col - start) * scaleX, scaleY, palette[index]);
+            }
+        }
+    }
+
+    private int[] biomePalette() {
+        return new int[]{
+                0x18000000,
+                0x20000000,
+                (0x30 << 24) | (level.accent & 0x00ffffff),
+                0x44c8bea0,
+                (0x55 << 24) | (level.accent & 0x00ffffff),
+                0x334a90a8,
+                0x44708090,
+                0x44602020
+        };
+    }
+
+    private void drawBiomeFloorArt(long now) {
+        int index = Math.max(0, Math.min(BIOME_FLOOR_ART.length - 1, levelIndex));
+        drawPixelSpriteScaled(BIOME_FLOOR_ART[index], 18, 64, biomePalette(), 14, 9);
+    }
+
+    private void drawBiomeWallArt(long now) {
+        int index = Math.max(0, Math.min(BIOME_WALL_ART.length - 1, levelIndex));
+        drawPixelSpriteScaled(BIOME_WALL_ART[index], 18, 58, biomePalette(), 14, 3);
+    }
+
+    private void drawPixelMonsterModel(long now) {
+        int kind = Math.max(0, Math.min(MONSTER_SPRITES.length - 1, monster.getKind()));
+        int phase = ((int) (monster.pulse * 2) % 4 + 4) % 4;
+        int frame = (monster.alert ? 4 : 0) + phase;
+        String[] rows = MONSTER_SPRITES[kind][frame];
+        int ox = Math.round(monster.x) - 24;
+        int oy = Math.round(monster.y) - 40;
+        rect(Math.round(monster.x) - 19, Math.round(monster.y) + 13, 39, 5, 0x99000000);
+        if (monster.alert) {
+            fill(0x22ff4a3a);
+            g.drawCircle(Math.round(monster.x), Math.round(monster.y) - 8, 28, p);
+        }
+        drawPixelSprite(rows, ox, oy, MONSTER_PALETTES[kind]);
+        if ((now / 180) % 2 == 0) {
+            dot(Math.round(monster.x) - 12, Math.round(monster.y) - 4, 0xff8a332b);
+            dot(Math.round(monster.x) + 12, Math.round(monster.y) - 3, 0xff8a332b);
+        }
+    }
+
+    private void drawMonsterPixelEffects(long now) {
+        int x = Math.round(monster.x);
+        int y = Math.round(monster.y);
+        int kind = monster.getKind();
+        if (kind == 5) {
+            for (int i = 0; i < 9; i++) {
+                int sx = x - 25 + (i * 13 + (int) (now / 90)) % 51;
+                int sy = y - 35 - (int) ((now / 130 + i * 7) % 24);
+                dot(sx, sy, 0x998ad26a);
+            }
+        } else if (kind == 6) {
+            int scanY = y - 30 + (int) ((now / 45) % 55);
+            line(x - 25, scanY, x + 25, scanY, 0x556ad2e0);
+            if (monster.alert) line(x, y - 15, Math.round(px), Math.round(py), 0x336ad2e0);
+        } else if (kind == 7) {
+            for (int i = 0; i < 8; i++) {
+                int fx = x - 27 + (i * 11 + (int) (now / 80)) % 55;
+                int fy = y + 18 - (int) ((now / 70 + i * 5) % 28);
+                dot(fx, fy, i % 2 == 0 ? 0xffff7a3c : 0xffffd36a);
+            }
+        } else if (kind == 4) {
+            for (int i = 0; i < 4; i++) {
+                int ty = y - 20 + (int) ((now / 120 + i * 7) % 25);
+                dot(x - 8 + i * 5, ty, 0xff9fe8ff);
+            }
+        } else {
+            for (int i = 0; i < 4; i++) {
+                int dx = x - 18 + (i * 13 + (int) (now / 150)) % 37;
+                dot(dx, y + 14, 0x554a4438);
+            }
+        }
+        if (monster.alert) {
+            textShadow(monster.getName(), x - 24, y - 47, 6, 0xffff8a75);
+        } else if (monster.state == 3) {
+            textShadow("?", x - 2, y - 43, 10, 0xffffd36a);
+        } else if (monster.state == 2) {
+            textShadow("!", x - 2, y - 43, 10, 0xffff5948);
+        }
+    }
+
+    private void drawMonsterProcedural(long now) {
         int x = Math.round(monster.x), y = Math.round(monster.y);
         int pulse = (int) (Math.sin(monster.pulse) * 2);
         int sway = (int) (Math.sin(monster.pulse * 0.7f) * 2);
@@ -2301,6 +2797,170 @@ public class GameView extends View {
                 }
                 break;
             }
+            case 5: {
+                // SPORE — a floating fungal colossus with a living cap.
+                int hover = (int) (Math.sin(monster.pulse * 0.8f) * 3);
+                int capPulse = (int) (Math.sin(monster.pulse * 1.7f) * 2);
+                rect(x - 22, y + 12, 45, 5, 0x99000000);
+                for (int i = 0; i < 6; i++) {
+                    int tx = x - 18 + i * 7;
+                    int wave = (int) (Math.sin(monster.pulse + i * 1.7f) * 4);
+                    line(tx, y + 2 + hover, tx + wave, y + 19, 0xff314b38);
+                    line(tx + wave, y + 19, tx + wave / 2, y + 25, 0xff54734f);
+                    dot(tx + wave / 2, y + 25, 0xff8ad26a);
+                }
+                rect(x - 9, y - 8 + hover, 19, 24, 0xff26382b);
+                rect(x - 6, y - 5 + hover, 13, 18, 0xff3e5a40);
+                rect(x - 3, y - 2 + hover, 7, 12, 0xff58744f);
+                for (int row = 0; row < 8; row++) {
+                    int half = 20 - Math.abs(row - 3) * 3 + capPulse;
+                    int cy = y - 22 + hover + row * 2;
+                    rect(x - half, cy, half * 2, 2,
+                            row < 2 ? 0xff6a9a5a : row < 5 ? 0xff4f7848 : 0xff35543a);
+                }
+                rect(x - 17, y - 17 + hover, 34, 3, 0xff8ab86a);
+                for (int i = 0; i < 7; i++) {
+                    int sx = x - 15 + (i * 11) % 31;
+                    int sy = y - 20 + hover + (i * 5) % 12;
+                    dot(sx, sy, i % 2 == 0 ? 0xffb4e88a : 0xff2b442f);
+                    if (i % 3 == 0) dot(sx + 1, sy + 1, 0xffd8f4b0);
+                }
+                rect(x - 7, y - 10 + hover, 5, 4, 0xff101a12);
+                rect(x + 3, y - 10 + hover, 5, 4, 0xff101a12);
+                rect(x - 6, y - 9 + hover, 3, 2, 0xffd8ff8a);
+                rect(x + 4, y - 9 + hover, 3, 2, 0xffd8ff8a);
+                dot(x - 5, y - 9 + hover, 0xffffffff);
+                dot(x + 5, y - 9 + hover, 0xffffffff);
+                rect(x - 4, y - 3 + hover, 9, 3, 0xff1b2a1e);
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 3 + i * 2, y - 3 + hover, 1, 2, 0xffd8d0b8);
+                }
+                for (int i = 0; i < 4; i++) {
+                    int sx = x - 25 + (i * 17 + (int) (now / 90)) % 51;
+                    int sy = y - 28 + hover - (int) ((now / 130 + i * 9) % 22);
+                    dot(sx, sy, 0x998ad26a);
+                    dot(sx + 1, sy, 0x554f9a5a);
+                }
+                fill(0x221a3a24);
+                g.drawCircle(x, y - 8 + hover, 29 + capPulse, p);
+                if (monster.alert) {
+                    fill(0x334ad26a);
+                    g.drawCircle(x, y - 10 + hover, 23, p);
+                    for (int i = 0; i < 5; i++) {
+                        line(x - 24 + i * 12, y + 8, x - 29 + i * 14, y + 17,
+                                0xff8ad26a);
+                    }
+                }
+                break;
+            }
+            case 6: {
+                // SCANNER — a floating surveillance machine with a CRT face.
+                int hover = (int) (Math.sin(monster.pulse * 1.2f) * 2);
+                int glitch = monster.alert ? (int) (Math.sin(now / 45.0) * 3) : 0;
+                rect(x - 20, y + 13, 41, 4, 0x99000000);
+                line(x, y - 31 + hover, x + glitch, y - 43 + hover, 0xff6a8a9a);
+                dot(x + glitch, y - 44 + hover, 0xff6ad2e0);
+                rect(x - 15, y - 24 + hover, 31, 25, 0xff17232d);
+                rect(x - 12, y - 21 + hover, 25, 18, 0xff263d4c);
+                rect(x - 9, y - 18 + hover, 19, 12, 0xff0b151d);
+                for (int i = 0; i < 3; i++) {
+                    int eyeX = x - 6 + i * 6 + glitch;
+                    rect(eyeX, y - 15 + hover, 4, 3, 0xff6ad2e0);
+                    dot(eyeX + 1, y - 15 + hover, 0xffffffff);
+                }
+                rect(x - 7, y - 8 + hover, 15, 2, 0xff3a5a6a);
+                for (int i = 0; i < 5; i++) {
+                    rect(x - 6 + i * 3, y - 8 + hover, 2, 1,
+                            (i + (int) (now / 100)) % 3 == 0 ? 0xff6ad2e0 : 0xff1b2a34);
+                }
+                rect(x - 20, y - 17 + hover, 5, 15, 0xff2c4352);
+                rect(x + 16, y - 17 + hover, 5, 15, 0xff2c4352);
+                rect(x - 22, y - 13 + hover, 3, 7, 0xff6ad2e0);
+                rect(x + 20, y - 13 + hover, 3, 7, 0xff6ad2e0);
+                for (int i = 0; i < 4; i++) {
+                    int cx = x - 12 + i * 8;
+                    line(cx, y + 1 + hover, cx + (i % 2 == 0 ? -4 : 4), y + 17,
+                            0xff1b2a34);
+                    dot(cx + (i % 2 == 0 ? -4 : 4), y + 17, 0xff6ad2e0);
+                }
+                rect(x - 10, y + 4 + hover, 21, 7, 0xff101a22);
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 8 + i * 5, y + 6 + hover, 3, 3,
+                            monster.alert ? 0xffff7a3c : 0xff3a5a6a);
+                }
+                if (monster.alert) {
+                    line(x, y - 12 + hover, Math.round(px), Math.round(py), 0x336ad2e0);
+                    fill(0x226ad2e0);
+                    g.drawCircle(x, y - 10 + hover, 25, p);
+                    for (int i = 0; i < 4; i++) {
+                        int gx = x - 18 + (i * 13 + (int) (now / 70)) % 37;
+                        rect(gx, y - 27 + hover + i * 7, 8, 1, 0x886ad2e0);
+                    }
+                }
+                fill(0x221a2a38);
+                g.drawCircle(x, y - 9 + hover, 24, p);
+                break;
+            }
+            case 7: {
+                // TITAN — an armoured furnace giant with chains and a molten core.
+                int stomp = (int) (Math.sin(monster.pulse * 2.2f) * 2);
+                int fire = (int) (Math.sin(monster.pulse * 3.1f) * 2);
+                rect(x - 28, y + 14, 57, 6, 0xaa000000);
+                rect(x - 17, y - 19 + stomp, 35, 31, 0xff241816);
+                rect(x - 13, y - 16 + stomp, 27, 25, 0xff3b2520);
+                rect(x - 10, y - 12 + stomp, 21, 17, 0xff51302a);
+                rect(x - 7, y - 8 + stomp, 15, 11, 0xff160e0c);
+                rect(x - 5, y - 5 + stomp, 11, 7, 0xff7a2f14);
+                rect(x - 3, y - 3 + fire, 7, 5, 0xffff7a3c);
+                dot(x, y - 2 + fire, 0xffffd36a);
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 14 + i * 8, y - 17 + stomp, 5, 3, 0xff684238);
+                    dot(x - 12 + i * 8, y - 16 + stomp, 0xffa06a48);
+                }
+                rect(x - 12, y - 31 + stomp, 25, 13, 0xff2b1b18);
+                rect(x - 9, y - 29 + stomp, 19, 9, 0xff3b2520);
+                line(x - 10, y - 30 + stomp, x - 20, y - 40 + stomp, 0xff684238);
+                line(x + 10, y - 30 + stomp, x + 20, y - 40 + stomp, 0xff684238);
+                line(x - 20, y - 40 + stomp, x - 25, y - 36 + stomp, 0xff8a5c48);
+                line(x + 20, y - 40 + stomp, x + 25, y - 36 + stomp, 0xff8a5c48);
+                rect(x - 7, y - 26 + stomp, 5, 3, 0xffff7a3c);
+                rect(x + 3, y - 26 + stomp, 5, 3, 0xffff7a3c);
+                dot(x - 5, y - 25 + stomp, 0xffffedc9);
+                dot(x + 5, y - 25 + stomp, 0xffffedc9);
+                rect(x - 5, y - 20 + stomp, 11, 3, 0xff120c0a);
+                for (int i = 0; i < 5; i++) {
+                    rect(x - 4 + i * 2, y - 20 + stomp, 1, 2, 0xffd8d0b8);
+                }
+                int arm = monster.alert ? (int) (Math.sin(monster.pulse * 4) * 5) : stomp;
+                rect(x - 29, y - 14 + arm, 12, 25, 0xff2b1b18);
+                rect(x + 18, y - 14 - arm, 12, 25, 0xff2b1b18);
+                rect(x - 32, y + 7 + arm, 15, 10, 0xff51302a);
+                rect(x + 18, y + 7 - arm, 15, 10, 0xff51302a);
+                for (int i = 0; i < 3; i++) {
+                    line(x - 29 + i * 4, y + 15 + arm, x - 33 + i * 5, y + 23 + arm,
+                            0xff8a5c48);
+                    line(x + 20 + i * 4, y + 15 - arm, x + 24 + i * 5, y + 23 - arm,
+                            0xff8a5c48);
+                }
+                rect(x - 14, y + 10 + stomp, 10, 10, 0xff2b1b18);
+                rect(x + 5, y + 10 - stomp, 10, 10, 0xff2b1b18);
+                rect(x - 17, y + 18 + stomp, 14, 4, 0xff160e0c);
+                rect(x + 4, y + 18 - stomp, 14, 4, 0xff160e0c);
+                for (int i = 0; i < 5; i++) {
+                    int cx = x - 24 + i * 12;
+                    line(cx, y - 18 + stomp, cx + 3, y + 12, 0xff6a5a48);
+                    dot(cx + 3, y + 12, 0xffa08a68);
+                }
+                if (monster.alert) {
+                    fill(0x33ff5a2f);
+                    g.drawCircle(x, y - 5, 35, p);
+                    for (int i = 0; i < 6; i++) {
+                        dot(x - 25 + i * 10, y + 22 - (int) ((now / 80 + i * 7) % 15),
+                                0xffff7a3c);
+                    }
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -2312,6 +2972,29 @@ public class GameView extends View {
 
     /** The player: a little banana in a backpack. Hand-drawn pixel by pixel. */
     private void drawBanana() {
+        if (!usePixelPlayerModel) {
+            drawBananaProcedural();
+            return;
+        }
+        int direction = 0;
+        if (Math.abs(vx) > Math.abs(vy) && Math.abs(vx) > 0.1f) {
+            direction = vx < 0 ? 1 : 2;
+        } else if (Math.abs(vy) > 0.1f) {
+            direction = vy < 0 ? 3 : 0;
+        }
+        int frame = animFrame & 3;
+        int bob = (int) (Math.sin(idleBob) * 1.2f);
+        int ox = Math.round(px) - 20;
+        int oy = Math.round(py) - 32 + bob;
+        rect(Math.round(px) - 11, Math.round(py) + 11, 23, 4, 0x99000000);
+        drawPixelSprite(PLAYER_SPRITES[direction][frame], ox, oy, PLAYER_PALETTE);
+        if (lamp && battery > 0 && !hiding) {
+            int fx = direction == 1 ? ox + 3 : ox + 36;
+            dot(fx, oy + 24, 0xfffff0a0);
+        }
+    }
+
+    private void drawBananaProcedural() {
         int x = Math.round(px);
         int y = Math.round(py + (float) Math.sin(idleBob) * 1.2f);
         int walk = (int) (Math.sin(stepTime * 1.8f) * 2);
@@ -2692,6 +3375,25 @@ public class GameView extends View {
                         on ? 0xff101914 : 0xff8b9584);
             }
             text("НАЖМИ ПЛИТКИ В ТОМ ЖЕ ПОРЯДКЕ", 118, 176, 6, 0xffa9b29c);
+        } else if (puzzle.isFuses()) {
+            text("ЩИТОК ПРЕДОХРАНИТЕЛЕЙ", 125, 50, 11, 0xfff0e8c9);
+            text("КАЖДЫЙ ТУМБЛЕР ПЕРЕКЛЮЧАЕТ СОСЕДЕЙ", 105, 66, 6, 0xffa9b29c);
+            for (int i = 0; i < 5; i++) {
+                int fx = 95 + i * 58;
+                boolean on = puzzle.fuseOn[i];
+                box(fx, 84, 42, 58, 0xff15231c, level.wallColor(3));
+                rect(fx + 7, 92, 28, 24, on ? level.accent : 0xff26332c);
+                rect(fx + 9, 94, 24, 3, on ? 0xfffff0c0 : 0xff3c4a40);
+                text(on ? "ON" : "OFF", fx + 10, 111, 8,
+                        on ? 0xff101914 : 0xff8b9584);
+                for (int b = 0; b < 3; b++) {
+                    dot(fx + 12 + b * 7, 124, on ? 0xffffd36a : 0xff46544a);
+                }
+                smallButton(fx, 150, 42, 20, "ТУР", i);
+                if (i < 4) line(fx + 42, 113, fx + 58, 113, 0xff52665b);
+            }
+            text("ВКЛЮЧИ ВСЕ 5: " + puzzle.fuseCount() + "/5", 170, 180, 7,
+                    puzzle.fuseCount() == 5 ? 0xffa9d987 : 0xffa9b29c);
         } else {
             text("СОЕДИНИ ПРОВОДА", 168, 50, 11, 0xfff0e8c9);
             text("СЛЕВА, ПОТОМ СПРАВА ОДНОГО ЦВЕТА", 110, 66, 6, 0xffa9b29c);
@@ -2744,6 +3446,11 @@ public class GameView extends View {
                 int tx = 180 + (i % 2) * 60, ty = 84 + (i / 2) * 44;
                 if (hit(x, y, tx, ty, tx + 44, ty + 34)) return i;
             }
+        } else if (puzzle.isFuses()) {
+            for (int i = 0; i < 5; i++) {
+                int fx = 95 + i * 58;
+                if (hit(x, y, fx, 150, fx + 42, 170)) return i;
+            }
         } else if (puzzle.isWires()) {
             for (int i = 0; i < 4; i++) {
                 int wy = 80 + i * 24;
@@ -2795,7 +3502,7 @@ public class GameView extends View {
             case ST_LEVEL_DONE: {
                 rect(0, 0, 480, 270, 0xe0000000);
                 textShadow("УРОВЕНЬ " + (levelIndex + 1) + " ПРОЙДЕН", 110, 92, 18, 0xffa9d987);
-                for (int i = 0; i < 8; i++) {
+                for (int i = 0; i < levels.length; i++) {
                     int sx = 80 + (i * 47) % 320;
                     int sy = 220 - (int) ((now / 50 + i * 19) % 140);
                     dot(sx, sy, level.accent);
@@ -3029,6 +3736,5594 @@ public class GameView extends View {
     }
 
 
+    private static final String[][][] MONSTER_SPRITES = {
+        {
+            {
+                "........................a.......................",
+                ".....................aaaaaaa....................",
+                "...................aaaaacaaaaa..................",
+                "..................aaacccccccaaa.................",
+                ".................aaacccccccccaaa................",
+                ".................aacccccccccccaa................",
+                "................aacccccccccccccaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "...............aacfggffddddfggffaa..............",
+                "................aafffffddddfffffa...............",
+                "................aafffffccccfffffa...............",
+                "................aacccccccccccccaa...............",
+                "................aacccccccccccccaa...............",
+                ".................aacccccccccccaa................",
+                ".................aaaagagagagaaaa................",
+                ".................aaaaaaaaaaaaaaa................",
+                "...............caacaaaaaaaaaaacaac..............",
+                "...............caacccaaaaaaacccaac..............",
+                "..............caabccddddaddddccbaac.............",
+                "..............caabccdddddddddccbaac.............",
+                ".............c.aabcchddddddddccbaa.c............",
+                ".............c.aabccdhhddddddccbaa.c............",
+                "............c..aabccdddhdddddccbaa..c...........",
+                "............c.aabbccddddhddddccbbaa.c...........",
+                "...........c...aabccdddddhhddccbaa...c..........",
+                "...........c...aabccdddddddhdccbaa...c..........",
+                "..........c....aabccdddddddddccbaa....c.........",
+                "..........c....aabacddadddaddcabaa....c.........",
+                ".........c.....aabacddadddaddcabaa.....c........",
+                ".........c......aaacddadddaddcaaa......c........",
+                "........a.......aaacccacccacccaaa.......a.......",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaab................",
+                ".................a.aaaaabaaaaa.b................",
+                ".................b...aaaaaaa...b................",
+                "................ab......a......ba...............",
+                "................ab.............ba...............",
+                "................b...............b...............",
+                "................b...............b...............",
+                "...............ab...............ba..............",
+                "...............a.................a..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "........................a.......................",
+                ".....................aaaaaaa....................",
+                "...................aaaaacaaaaa..................",
+                "..................aaacccccccaaa.................",
+                ".................aaacccccccccaaa................",
+                ".................aacccccccccccaa................",
+                "................aacccccccccccccaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "...............aacfggffddddfggffaa..............",
+                "................aafffffddddfffffa...............",
+                "................aafffffccccfffffa...............",
+                "................aacccccccccccccaa...............",
+                "................aacccccccccccccaa...............",
+                ".................aacccccccccccaa................",
+                ".................aaaagagagagaaaa................",
+                ".................aaaaaaaaaaaaaaa................",
+                "...............caacaaaaaaaaaaacaac..............",
+                "..............c.aacccaaaaaaacccaa.c.............",
+                "..............caabccddddaddddccbaac.............",
+                ".............c.aabccdddddddddccbaa.c............",
+                "............c..aabcchddddddddccbaa..c...........",
+                "............c..aabccdhhddddddccbaa..c...........",
+                "...........c...aabccdddhdddddccbaa...c..........",
+                "..........c...aabbccddddhddddccbbaa...c.........",
+                ".........ac....aabccdddddhhddccbaa....ca........",
+                ".........c.....aabccdddddddhdccbaa.....c........",
+                "........c......aabccdddddddddccbaa......c.......",
+                ".......ac......aabacddadddaddcabaa......ca......",
+                ".......c.......aabacddadddaddcabaa.......c......",
+                "......a.........aaacddadddaddcaaa.........a.....",
+                "................aaacccacccacccaaa...............",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                "................baaaaabbbabbaaa.b...............",
+                "................ba.aaaaabaaaaa..b...............",
+                "...............ab....aaaaaaa....ba..............",
+                "...............b........a........b..............",
+                "..............ab.................ba.............",
+                "..............b...................b.............",
+                ".............ab...................ba............",
+                ".............a.....................a............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................a.......................",
+                ".....................aaaaaaa....................",
+                "...................aaaaacaaaaa..................",
+                "..................aaacccccccaaa.................",
+                ".................aaacccccccccaaa................",
+                ".................aacccccccccccaa................",
+                "................aacccccccccccccaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "...............aacfggffddddfggffaa..............",
+                "................aafffffddddfffffa...............",
+                "................aafffffccccfffffa...............",
+                "................aacccccccccccccaa...............",
+                "................aacccccccccccccaa...............",
+                ".................aacccccccccccaa................",
+                ".................aaaagagagagaaaa................",
+                ".................aaaaaaaaaaaaaaa................",
+                "...............caacaaaaaaaaaaacaac..............",
+                "...............caacccaaaaaaacccaac..............",
+                "..............caabccddddaddddccbaac.............",
+                "..............caabccdddddddddccbaac.............",
+                ".............c.aabcchddddddddccbaa.c............",
+                ".............c.aabccdhhddddddccbaa.c............",
+                "............c..aabccdddhdddddccbaa..c...........",
+                "............c.aabbccddddhddddccbbaa.c...........",
+                "...........c...aabccdddddhhddccbaa...c..........",
+                "...........c...aabccdddddddhdccbaa...c..........",
+                "..........c....aabccdddddddddccbaa....c.........",
+                "..........c....aabacddadddaddcabaa....c.........",
+                ".........c.....aabacddadddaddcabaa.....c........",
+                ".........c......aaacddadddaddcaaa......c........",
+                "........a.......aaacccacccacccaaa.......a.......",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaab................",
+                ".................a.aaaaabaaaaa.b................",
+                ".................b...aaaaaaa...b................",
+                "................ab......a......ba...............",
+                "................ab.............ba...............",
+                "................b...............b...............",
+                "................b...............b...............",
+                "...............ab...............ba..............",
+                "...............a.................a..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                ".....................aaaaaaa....................",
+                "...................aaaaacaaaaa..................",
+                "..................aaacccccccaaa.................",
+                ".................aaacccccccccaaa................",
+                ".................aacccccccccccaa................",
+                "................aacccccccccccccaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "................aadddddddddddddaa...............",
+                "...............aacfggffddddfggffaa..............",
+                "................aafffffddddfffffa...............",
+                "................aafffffccccfffffa...............",
+                "................aacccccccccccccaa...............",
+                "................aacccccccccccccaa...............",
+                ".................aacccccccccccaa................",
+                ".................aaaagagagagaaaa................",
+                ".................aaaaaaaaaaaaaaa................",
+                "...............caacaaaaaaaaaaacaac..............",
+                "...............caacccaaaaaaacccaac..............",
+                "..............caabccddddaddddccbaac.............",
+                "..............caabccdddddddddccbaac.............",
+                "..............caabcchddddddddccbaac.............",
+                ".............acaabccdhhddddddccbaaca............",
+                ".............c.aabccdddhdddddccbaa.c............",
+                ".............caabbccddddhddddccbbaac............",
+                "............ac.aabccdddddhhddccbaa.ca...........",
+                "............c..aabccdddddddhdccbaa..c...........",
+                "............c..aabccdddddddddccbaa..c...........",
+                "...........ac..aabacddadddaddcabaa..ca..........",
+                "...........ac..aabacddadddaddcabaa..ca..........",
+                "...........c....aaacddadddaddcaaa....c..........",
+                "..........ac....aaacccacccacccaaa....ca.........",
+                "..........a......acccacccacccaca......a.........",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaa.................",
+                ".................abaaaaabaaaaab.................",
+                "..................b..aaaaaaa..b.................",
+                ".................ab.....a.....ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................a.............a................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "....................eeeeeeeee...................",
+                "..................eeeeeaaaeeeee.................",
+                ".................eeeaaaacaaaaeee................",
+                "................eeeaacccccccaaeee...............",
+                "................eeacccccccccccaee...............",
+                "...............eeaacccccccccccaaee..............",
+                "...............eaacccccccccccccaae..............",
+                "..............eeacccccccccccccccaee.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eaachhhhhcccchhhhhaae.............",
+                ".............ee.cchhhhhcccchhhhhc.ee............",
+                "..............e.achhhhhcccchhhhha.e.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............ee.ccccccccccccccc.ee.............",
+                "...............e.accccccccccccca.e..............",
+                "...............eeaacccccccccccaaee..............",
+                "...............ceeccccccccccccceec..............",
+                "...............ceeeccccccccccceeec..............",
+                "..............caaeeeddddcddddeeeaac.............",
+                "..............caabeeeeedddeeeeebaac.............",
+                ".............c.aabcceeeeeeeeeccbaa.c............",
+                ".............c.aabccdhhdeddddccbaa.c............",
+                "............c..aabccdddhdddddccbaa..c...........",
+                "............c.aabbccddddhddddccbbaa.c...........",
+                "...........c...aabccdddddhhddccbaa...c..........",
+                "...........c...aabccdddddddhdccbaa...c..........",
+                "..........c....aabccdddddddddccbaa....c.........",
+                "..........c....aabacddadddaddcabaa....c.........",
+                ".........c.....aabacddadddaddcabaa.....c........",
+                ".........c......aaacddadddaddcaaa......c........",
+                "........a.......aaacccacccacccaaa.......a.......",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaab................",
+                ".................a.aaaaabaaaaa.b................",
+                ".................b...aaaaaaa...b................",
+                "................ab......a......ba...............",
+                "................ab.............ba...............",
+                "................b...............b...............",
+                "................b...............b...............",
+                "...............ab...............ba..............",
+                "...............a.................a..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeaaaeeeee.................",
+                ".................eeeaaaacaaaaeee................",
+                "................eeeaacccccccaaeee...............",
+                "................eeacccccccccccaee...............",
+                "...............eeaacccccccccccaaee..............",
+                "...............eaacccccccccccccaae..............",
+                "..............eeacccccccccccccccaee.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eaachhhhhcccchhhhhaae.............",
+                ".............ee.cchhhhhcccchhhhhc.ee............",
+                "..............e.achhhhhcccchhhhha.e.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............ee.ccccccccccccccc.ee.............",
+                "...............e.accccccccccccca.e..............",
+                "...............eeaacccccccccccaaee..............",
+                "...............ceeccccccccccccceec..............",
+                "..............c.eeeccccccccccceee.c.............",
+                "..............caaeeeddddcddddeeeaac.............",
+                ".............c.aabeeeeedddeeeeebaa.c............",
+                "............c..aabcceeeeeeeeeccbaa..c...........",
+                "............c..aabccdhhdeddddccbaa..c...........",
+                "...........c...aabccdddhdddddccbaa...c..........",
+                "..........c...aabbccddddhddddccbbaa...c.........",
+                ".........ac....aabccdddddhhddccbaa....ca........",
+                ".........c.....aabccdddddddhdccbaa.....c........",
+                "........c......aabccdddddddddccbaa......c.......",
+                ".......ac......aabacddadddaddcabaa......ca......",
+                ".......c.......aabacddadddaddcabaa.......c......",
+                "......a.........aaacddadddaddcaaa.........a.....",
+                "................aaacccacccacccaaa...............",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                "................baaaaabbbabbaaa.b...............",
+                "................ba.aaaaabaaaaa..b...............",
+                "...............ab....aaaaaaa....ba..............",
+                "...............b........a........b..............",
+                "..............ab.................ba.............",
+                "..............b...................b.............",
+                ".............ab...................ba............",
+                ".............a.....................a............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "....................eeeeeeeee...................",
+                "..................eeeeeaaaeeeee.................",
+                ".................eeeaaaacaaaaeee................",
+                "................eeeaacccccccaaeee...............",
+                "................eeacccccccccccaee...............",
+                "...............eeaacccccccccccaaee..............",
+                "...............eaacccccccccccccaae..............",
+                "..............eeacccccccccccccccaee.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eaachhhhhcccchhhhhaae.............",
+                ".............ee.cchhhhhcccchhhhhc.ee............",
+                "..............e.achhhhhcccchhhhha.e.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............ee.ccccccccccccccc.ee.............",
+                "...............e.accccccccccccca.e..............",
+                "...............eeaacccccccccccaaee..............",
+                "...............ceeccccccccccccceec..............",
+                "...............ceeeccccccccccceeec..............",
+                "..............caaeeeddddcddddeeeaac.............",
+                "..............caabeeeeedddeeeeebaac.............",
+                ".............c.aabcceeeeeeeeeccbaa.c............",
+                ".............c.aabccdhhdeddddccbaa.c............",
+                "............c..aabccdddhdddddccbaa..c...........",
+                "............c.aabbccddddhddddccbbaa.c...........",
+                "...........c...aabccdddddhhddccbaa...c..........",
+                "...........c...aabccdddddddhdccbaa...c..........",
+                "..........c....aabccdddddddddccbaa....c.........",
+                "..........c....aabacddadddaddcabaa....c.........",
+                ".........c.....aabacddadddaddcabaa.....c........",
+                ".........c......aaacddadddaddcaaa......c........",
+                "........a.......aaacccacccacccaaa.......a.......",
+                ".................acccacccacccaca................",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaab................",
+                ".................a.aaaaabaaaaa.b................",
+                ".................b...aaaaaaa...b................",
+                "................ab......a......ba...............",
+                "................ab.............ba...............",
+                "................b...............b...............",
+                "................b...............b...............",
+                "...............ab...............ba..............",
+                "...............a.................a..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "..................eeeeeaaaeeeee.................",
+                ".................eeeaaaacaaaaeee................",
+                "................eeeaacccccccaaeee...............",
+                "................eeacccccccccccaee...............",
+                "...............eeaacccccccccccaaee..............",
+                "...............eaacccccccccccccaae..............",
+                "..............eeacccccccccccccccaee.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eaachhhhhcccchhhhhaae.............",
+                ".............ee.cchhhhhcccchhhhhc.ee............",
+                "..............e.achhhhhcccchhhhha.e.............",
+                "..............e.accccccccccccccca.e.............",
+                "..............eeacccccccccccccccaee.............",
+                "..............ee.ccccccccccccccc.ee.............",
+                "...............e.accccccccccccca.e..............",
+                "...............eeaacccccccccccaaee..............",
+                "...............ceeccccccccccccceec..............",
+                "...............ceeeccccccccccceeec..............",
+                "..............caaeeeddddcddddeeeaac.............",
+                "..............caabeeeeedddeeeeebaac.............",
+                "..............caabcceeeeeeeeeccbaac.............",
+                ".............acaabccdhhdeddddccbaaca............",
+                ".............c.aabccdddhdddddccbaa.c............",
+                ".............caabbccddddhddddccbbaac............",
+                "............ac.aabccdddddhhddccbaa.ca...........",
+                "............c..aabccdddddddhdccbaa..c...........",
+                "............c..aabccdddddddddccbaa..c...........",
+                "...........ac..aabacddadddaddcabaa..ca..........",
+                "...........ac..aabacddadddaddcabaa..ca..........",
+                "...........c....aaacddadddaddcaaa....c..........",
+                "..........ac....aaacccacccacccaaa....ca.........",
+                "..........a......acccacccacccaca......a.........",
+                ".................acccacccacccaca................",
+                ".................aaaaabbbabbaaa.................",
+                ".................abaaaaabaaaaab.................",
+                "..................b..aaaaaaa..b.................",
+                ".................ab.....a.....ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................ab...........ba................",
+                ".................a.............a................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....ffffbbbbffffb....d............",
+                "..............d...ffffbbbbffffb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......dd.aacccccccchhhhhhhhhccccccccaa.dd......",
+                "......dd..aaccccccchhhhhhhhhhhcccccccaa..dd.....",
+                ".....dd.dd.aaccccccchhhhhhhhhcccccccaa.dd.dd....",
+                "....dddd...daaaccccchhhhhhhhhcccccaaad...dddd...",
+                "...dada..dd..aaaacccchhhhhhhccccaaaa..dd..adad..",
+                "..ddd..dd......aaaaaaaaahaaaaaaaaa......dd..ddd.",
+                ".ddaddd..........aaaaaaaaaaaaaaa..........dddadd",
+                "dadda...................a...................adda",
+                "dda...........................................ad",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....ffffbbbbffffb....d............",
+                "..............d...ffffbbbbffffb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                ".......d.aaccccccccdhhhhhhhhhdccccccccaa.d......",
+                "......ddd.aacccccccchhhhhhhhhccccccccaa.ddd.....",
+                ".....dda.daaccccccchhhhhhhhhhhcccccccaad.add....",
+                "....dd.dda.aaccccccchhhhhhhhhcccccccaa.add.dd...",
+                "...dddda...daaaccccchhhhhhhhhcccccaaad...adddd..",
+                "..ddda..ddd..aaaacccchhhhhhhccccaaaa..ddd..addd.",
+                ".dda.ddda......aaaaaaaaahaaaaaaaaa......addd.add",
+                "da.dda...........aaaaaaaaaaaaaaa...........add.a",
+                "ddda....................a....................add",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....ffffbbbbffffb....d............",
+                "..............d...ffffbbbbffffb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......dd.aacccccccchhhhhhhhhccccccccaa.dd......",
+                "......dd..aaccccccchhhhhhhhhhhcccccccaa..dd.....",
+                ".....dd.dd.aaccccccchhhhhhhhhcccccccaa.dd.dd....",
+                "....dddd...daaaccccchhhhhhhhhcccccaaad...dddd...",
+                "...dada..dd..aaaacccchhhhhhhccccaaaa..dd..adad..",
+                "..ddd..dd......aaaaaaaaahaaaaaaaaa......dd..ddd.",
+                ".ddaddd..........aaaaaaaaaaaaaaa..........dddadd",
+                "dadda...................a...................adda",
+                "dda...........................................ad",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....ffffbbbbffffb....d............",
+                "..............d...ffffbbbbffffb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                "..........aaccccddddddddhddddddddccccaa.........",
+                ".........daacccccddddhhhhhhhddddcccccaad........",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......d.daacccccccchhhhhhhhhccccccccaad.d......",
+                "......ddd.aaccccccchhhhhhhhhhhcccccccaa.ddd.....",
+                ".....ada.d.aaccccccchhhhhhhhhcccccccaa.d.ada....",
+                ".....d.dd..daaaccccchhhhhhhhhcccccaaad..dd.d....",
+                "....d.d..dda.aaaacccchhhhhhhccccaaaa.add..d.d...",
+                "...ddd.dda.....aaaaaaaaahaaaaaaaaa.....add.ddd..",
+                "..ddadda.........aaaaaaaaaaaaaaa.........addadd.",
+                ".dddda..................a..................adddd",
+                "ddda.........................................add",
+                "da.............................................a",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....hhhhbbbbhhhhb....d............",
+                "..............d...hhhhbbbbhhhhb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......dd.aacccccccchhhhhhhhhccccccccaa.dd......",
+                "......dd..aaccccccchhhhhhhhhhhcccccccaa..dd.....",
+                ".....dd.dd.aaccccccchhhhhhhhhcccccccaa.dd.dd....",
+                "....dddd...daaaccccchhhhhhhhhcccccaaad...dddd...",
+                "...dada..dd..aaaacccchhhhhhhccccaaaa..dd..adad..",
+                "..ddd..dd......aaaaaaaaahaaaaaaaaa......dd..ddd.",
+                ".ddaddd..........aaaaaaaaaaaaaaa..........dddadd",
+                "dadda...................a...................adda",
+                "dda...........................................ad",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....hhhhbbbbhhhhb....d............",
+                "..............d...hhhhbbbbhhhhb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                ".......d.aaccccccccdhhhhhhhhhdccccccccaa.d......",
+                "......ddd.aacccccccchhhhhhhhhccccccccaa.ddd.....",
+                ".....dda.daaccccccchhhhhhhhhhhcccccccaad.add....",
+                "....dd.dda.aaccccccchhhhhhhhhcccccccaa.add.dd...",
+                "...dddda...daaaccccchhhhhhhhhcccccaaad...adddd..",
+                "..ddda..ddd..aaaacccchhhhhhhccccaaaa..ddd..addd.",
+                ".dda.ddda......aaaaaaaaahaaaaaaaaa......addd.add",
+                "da.dda...........aaaaaaaaaaaaaaa...........add.a",
+                "ddda....................a....................add",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....hhhhbbbbhhhhb....d............",
+                "..............d...hhhhbbbbhhhhb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                ".........daaccccddddddddhddddddddccccaad........",
+                "........d.aacccccddddhhhhhhhddddcccccaa.d.......",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......dd.aacccccccchhhhhhhhhccccccccaa.dd......",
+                "......dd..aaccccccchhhhhhhhhhhcccccccaa..dd.....",
+                ".....dd.dd.aaccccccchhhhhhhhhcccccccaa.dd.dd....",
+                "....dddd...daaaccccchhhhhhhhhcccccaaad...dddd...",
+                "...dada..dd..aaaacccchhhhhhhccccaaaa..dd..adad..",
+                "..ddd..dd......aaaaaaaaahaaaaaaaaa......dd..ddd.",
+                ".ddaddd..........aaaaaaaaaaaaaaa..........dddadd",
+                "dadda...................a...................adda",
+                "dda...........................................ad",
+                "a...............................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..........d...........................d.........",
+                "...........d............b............d..........",
+                "...........d........bbbbbbbbb........d..........",
+                "............d......bbbbbbbbbbb......d...........",
+                ".............d....hhhhbbbbhhhhb....d............",
+                "..............d...hhhhbbbbhhhhb...d.............",
+                "..............d..bbbbbbbbbbbbbbb..d.............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............dddbbbbbbbbbbbbbddd..............",
+                "...............ddddbbbbbbbbbbbdddd..............",
+                "............dadddddagagagagagadddddad...........",
+                "...........daaaddddaaaaaaaaaaaddddaaad..........",
+                "..........daaccddddaaaaaaaaaaaddddccaad.........",
+                "..........aaccccddddddddhddddddddccccaa.........",
+                ".........daacccccddddhhhhhhhddddcccccaad........",
+                "........daaccccccccdhhhhhhhhhdccccccccaad.......",
+                ".......d.daacccccccchhhhhhhhhccccccccaad.d......",
+                "......ddd.aaccccccchhhhhhhhhhhcccccccaa.ddd.....",
+                ".....ada.d.aaccccccchhhhhhhhhcccccccaa.d.ada....",
+                ".....d.dd..daaaccccchhhhhhhhhcccccaaad..dd.d....",
+                "....d.d..dda.aaaacccchhhhhhhccccaaaa.add..d.d...",
+                "...ddd.dda.....aaaaaaaaahaaaaaaaaa.....add.ddd..",
+                "..ddadda.........aaaaaaaaaaaaaaa.........addadd.",
+                ".dddda..................a..................adddd",
+                "ddda.........................................add",
+                "da.............................................a",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                "................................................",
+                "........................c.......................",
+                ".....................ccccccc....................",
+                "...................ccccccccccc..................",
+                "..................ccccccccccccc.................",
+                ".................ccccccccccccccc................",
+                ".................ccccccccccccccc................",
+                "................cdddddddddddddddc...............",
+                "................cdddddddddddddddc...............",
+                "...............acdddddddddddddddca..............",
+                "...............acdddddddddddddddca..............",
+                "..............accdddddddddddddddcca.............",
+                ".............aaacdddddddddddddddcaaa............",
+                ".............aabcdddddddddddddddcbaa............",
+                ".............aabcddaaaaaaaaaaaddcbaa............",
+                "............aabbcccaaaaaaaaaaacccbbaa...........",
+                "............aabbbfgfaaaaaaafgfccbbbaa...........",
+                "............aabbbfffaafgfaafffccfgfaa...........",
+                "............aabbbfffaafffaafffcbfffaa...........",
+                "............aabbbbbaaafffaaaaabbfffaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "...........aabbbbbbaaaaaaaaaaabbbbbbaa..........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbhghghghghbbbbbbaa...........",
+                "............aabbbbbbhhhhhhhhhbbbbbbaa...........",
+                ".............aabbbbbhhhhhhhhhbbbbbaa............",
+                ".............aabbbbbbbbbbbbbbbbbbbaa............",
+                "............caaabbcbbbbbcbbbbbcbbaaac...........",
+                "............c.aabbcbbbbbcbbbbbcbbaa.c...........",
+                "............c..aabcbbbbbacbbbbcbaa..c...........",
+                "...........c...aaacbbbbbbcbbbcbaaa..c...........",
+                "...........c....aacbbbbbbcbbbcaaa...c...........",
+                "...........c.....acaabbbbacbacaa....c...........",
+                "...........c......acaaaabacaaca.....ac..........",
+                "..........ac......acaaaaaaacac......ac..........",
+                "..........ac......ac....a.acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................c.......................",
+                ".....................ccccccc....................",
+                "...................ccccccccccc..................",
+                "..................ccccccccccccc.................",
+                ".................ccccccccccccccc................",
+                ".................ccccccccccccccc................",
+                "................cdddddddddddddddc...............",
+                "................cdddddddddddddddc...............",
+                "...............acdddddddddddddddca..............",
+                "...............acdddddddddddddddca..............",
+                "..............accdddddddddddddddcca.............",
+                ".............aaacdddddddddddddddcaaa............",
+                ".............aabcdddddddddddddddcbaa............",
+                ".............aabcddaaaaaaaaaaaddcbaa............",
+                "............aabbcccaaaaaaaaaaacccbbaa...........",
+                "............aabbbfgfaaaaaaafgfccbbbaa...........",
+                "............aabbbfffaafgfaafffccfgfaa...........",
+                "............aabbbfffaafffaafffcbfffaa...........",
+                "............aabbbbbaaafffaaaaabbfffaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "...........aabbbbbbaaaaaaaaaaabbbbbbaa..........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbhghghghghbbbbbbaa...........",
+                "............aabbbbbbhhhhhhhhhbbbbbbaa...........",
+                ".............aabbbbbhhhhhhhhhbbbbbaa............",
+                ".............aabbbbbbbbbbbbbbbbbbbaa............",
+                "............caaabbcbbbbbcbbbbbcbbaaac...........",
+                "............c.aabbcbbbbbcbbbbbcbbaa.c...........",
+                "...........ac..aabcbbbbbbcbbbacbaa..c...........",
+                "...........c...aaacbbbbbbcbbbcbaaa..c...........",
+                "...........c....aacbbbbbbacbbcaaa...c...........",
+                "...........c.....aacabbbbacbacaa....ac..........",
+                "..........ac......acaaaabaacaca.....ac..........",
+                "..........c.......acaaaaaaacc.......ac..........",
+                "..........c.......ac....a.a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................c.......................",
+                ".....................ccccccc....................",
+                "...................ccccccccccc..................",
+                "..................ccccccccccccc.................",
+                ".................ccccccccccccccc................",
+                ".................ccccccccccccccc................",
+                "................cdddddddddddddddc...............",
+                "................cdddddddddddddddc...............",
+                "...............acdddddddddddddddca..............",
+                "...............acdddddddddddddddca..............",
+                "..............accdddddddddddddddcca.............",
+                ".............aaacdddddddddddddddcaaa............",
+                ".............aabcdddddddddddddddcbaa............",
+                ".............aabcddaaaaaaaaaaaddcbaa............",
+                "............aabbcccaaaaaaaaaaacccbbaa...........",
+                "............aabbbfgfaaaaaaafgfccbbbaa...........",
+                "............aabbbfffaafgfaafffccfgfaa...........",
+                "............aabbbfffaafffaafffcbfffaa...........",
+                "............aabbbbbaaafffaaaaabbfffaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "...........aabbbbbbaaaaaaaaaaabbbbbbaa..........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbhghghghghbbbbbbaa...........",
+                "............aabbbbbbhhhhhhhhhbbbbbbaa...........",
+                ".............aabbbbbhhhhhhhhhbbbbbaa............",
+                ".............aabbbbbbbbbbbbbbbbbbbaa............",
+                "............caaabbcbbbbbcbbbbbcbbaaac...........",
+                "............c.aabbcbbbbbcbbbbbcbbaa.c...........",
+                "............c..aabcbbbbbacbbbbcbaa..c...........",
+                "...........c...aaacbbbbbbcbbbcbaaa..c...........",
+                "...........c....aacbbbbbbcbbbcaaa...c...........",
+                "...........c.....acaabbbbacbacaa....c...........",
+                "...........c......acaaaabacaaca.....ac..........",
+                "..........ac......acaaaaaaacac......ac..........",
+                "..........ac......ac....a.acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................c.......................",
+                ".....................ccccccc....................",
+                "...................ccccccccccc..................",
+                "..................ccccccccccccc.................",
+                ".................ccccccccccccccc................",
+                ".................ccccccccccccccc................",
+                "................cdddddddddddddddc...............",
+                "................cdddddddddddddddc...............",
+                "...............acdddddddddddddddca..............",
+                "...............acdddddddddddddddca..............",
+                "..............accdddddddddddddddcca.............",
+                ".............aaacdddddddddddddddcaaa............",
+                ".............aabcdddddddddddddddcbaa............",
+                ".............aabcddaaaaaaaaaaaddcbaa............",
+                "............aabbcccaaaaaaaaaaacccbbaa...........",
+                "............aabbbfgfaaaaaaafgfccbbbaa...........",
+                "............aabbbfffaafgfaafffccfgfaa...........",
+                "............aabbbfffaafffaafffcbfffaa...........",
+                "............aabbbbbaaafffaaaaabbfffaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "...........aabbbbbbaaaaaaaaaaabbbbbbaa..........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbaaaaaaaaaaabbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbbbbbbbbbaa...........",
+                "............aabbbbbbhghghghghbbbbbbaa...........",
+                "............aabbbbbbhhhhhhhhhbbbbbbaa...........",
+                ".............aabbbbbhhhhhhhhhbbbbbaa............",
+                ".............aabbbbbbbbbbbbbbbbbbbaa............",
+                "............caaabbcbbbbbcbbbbbcbbaaac...........",
+                "............c.aabbcbbbbbcbbbbbcbbaa.c...........",
+                "............c..aabcbbbbbacbbbbcbaa..c...........",
+                "...........ac..aaacbbbbbbcbbbacaaa..c...........",
+                "...........c....aacbbbbbbcbbbcaaa...c...........",
+                "...........c.....acaabbbbacbacaa....c...........",
+                "...........c......caaaaabacaaca.....c...........",
+                "...........c......acaaaaaacaac......ac..........",
+                "..........ac......ac....a.c.ac......ac..........",
+                "..........ac......ac......acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                "................eeeeeeccccceeeeee...............",
+                "...............eeeeccccccccccceeee..............",
+                "..............eeeeccccccccccccceeee.............",
+                ".............eeeedddddddddddddddeeee............",
+                ".............eeecdddddddddddddddceee............",
+                "............eeeacdddddddddddddddcaeee...........",
+                "............ee.acdddddddddddddddca.ee...........",
+                "...........eeeaccdddddddddddddddccaeee..........",
+                "...........eeaaacdddddddddddddddcaaaee..........",
+                "..........eeeaabcdddddddddddddddcbaaeee.........",
+                "..........ee.aabcddaaaaaaaaaaaddcbaa.ee.........",
+                "..........eeaabbcccaaaaaaaaaaacccbbaaee.........",
+                "..........eeaabbbhghaaaaaaahghccbbbaaee.........",
+                "..........eeaabbbhhhaahghaahhhcchghaaee.........",
+                "..........eeaabbbhhhaahhhaahhhcbhhhaaee.........",
+                ".........eeeaabbbbbaaahhhaaaaabbhhhaaeee........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeabbbbbbaaaaaaaaaaabbbbbbaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbbbbbbbbbbbbbbbbbaaee.........",
+                "..........eeeabbbbbbbbbbbbbbbbbbbbbaeee.........",
+                "...........eeabbbbbbhghghghghbbbbbbaee..........",
+                "...........eeebbbbbbhhhhhhhhhbbbbbbeee..........",
+                "............eeabbbbbhhhhhhhhhbbbbbaee...........",
+                "............eeebbbbbbbbbbbbbbbbbbbeee...........",
+                "............ceeebbcbbbbbcbbbbbcbbeeec...........",
+                "............ceeeebcbbbbbcbbbbbcbeeeec...........",
+                "............c.eeeecbbbbbacbbbbceeee.c...........",
+                "...........c...eeeebbbbbbcbbbceeee..c...........",
+                "...........c....eeeeeebbbcbeeeeee...c...........",
+                "...........c.....aeeeeeeeeeeeeea....c...........",
+                "...........c......aceeeeeeeeeca.....ac..........",
+                "..........ac......acaaaaeaacac......ac..........",
+                "..........ac......ac....a.acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                "................eeeeeeccccceeeeee...............",
+                "...............eeeeccccccccccceeee..............",
+                "..............eeeeccccccccccccceeee.............",
+                ".............eeeedddddddddddddddeeee............",
+                ".............eeecdddddddddddddddceee............",
+                "............eeeacdddddddddddddddcaeee...........",
+                "............ee.acdddddddddddddddca.ee...........",
+                "...........eeeaccdddddddddddddddccaeee..........",
+                "...........eeaaacdddddddddddddddcaaaee..........",
+                "..........eeeaabcdddddddddddddddcbaaeee.........",
+                "..........ee.aabcddaaaaaaaaaaaddcbaa.ee.........",
+                "..........eeaabbcccaaaaaaaaaaacccbbaaee.........",
+                "..........eeaabbbhghaaaaaaahghccbbbaaee.........",
+                "..........eeaabbbhhhaahghaahhhcchghaaee.........",
+                "..........eeaabbbhhhaahhhaahhhcbhhhaaee.........",
+                ".........eeeaabbbbbaaahhhaaaaabbhhhaaeee........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeabbbbbbaaaaaaaaaaabbbbbbaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbbbbbbbbbbbbbbbbbaaee.........",
+                "..........eeeabbbbbbbbbbbbbbbbbbbbbaeee.........",
+                "...........eeabbbbbbhghghghghbbbbbbaee..........",
+                "...........eeebbbbbbhhhhhhhhhbbbbbbeee..........",
+                "............eeabbbbbhhhhhhhhhbbbbbaee...........",
+                "............eeebbbbbbbbbbbbbbbbbbbeee...........",
+                "............ceeebbcbbbbbcbbbbbcbbeeec...........",
+                "............ceeeebcbbbbbcbbbbbcbeeeec...........",
+                "...........ac.eeeecbbbbbbcbbbaceeee.c...........",
+                "...........c...eeeebbbbbbcbbbceeee..c...........",
+                "...........c....eeeeeebbbaceeeeee...c...........",
+                "...........c.....aeeeeeeeeeeeeea....ac..........",
+                "..........ac......aceeeeeeeeeca.....ac..........",
+                "..........c.......acaaaaeaacc.......ac..........",
+                "..........c.......ac....a.a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                "................eeeeeeccccceeeeee...............",
+                "...............eeeeccccccccccceeee..............",
+                "..............eeeeccccccccccccceeee.............",
+                ".............eeeedddddddddddddddeeee............",
+                ".............eeecdddddddddddddddceee............",
+                "............eeeacdddddddddddddddcaeee...........",
+                "............ee.acdddddddddddddddca.ee...........",
+                "...........eeeaccdddddddddddddddccaeee..........",
+                "...........eeaaacdddddddddddddddcaaaee..........",
+                "..........eeeaabcdddddddddddddddcbaaeee.........",
+                "..........ee.aabcddaaaaaaaaaaaddcbaa.ee.........",
+                "..........eeaabbcccaaaaaaaaaaacccbbaaee.........",
+                "..........eeaabbbhghaaaaaaahghccbbbaaee.........",
+                "..........eeaabbbhhhaahghaahhhcchghaaee.........",
+                "..........eeaabbbhhhaahhhaahhhcbhhhaaee.........",
+                ".........eeeaabbbbbaaahhhaaaaabbhhhaaeee........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeabbbbbbaaaaaaaaaaabbbbbbaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbbbbbbbbbbbbbbbbbaaee.........",
+                "..........eeeabbbbbbbbbbbbbbbbbbbbbaeee.........",
+                "...........eeabbbbbbhghghghghbbbbbbaee..........",
+                "...........eeebbbbbbhhhhhhhhhbbbbbbeee..........",
+                "............eeabbbbbhhhhhhhhhbbbbbaee...........",
+                "............eeebbbbbbbbbbbbbbbbbbbeee...........",
+                "............ceeebbcbbbbbcbbbbbcbbeeec...........",
+                "............ceeeebcbbbbbcbbbbbcbeeeec...........",
+                "............c.eeeecbbbbbacbbbbceeee.c...........",
+                "...........c...eeeebbbbbbcbbbceeee..c...........",
+                "...........c....eeeeeebbbcbeeeeee...c...........",
+                "...........c.....aeeeeeeeeeeeeea....c...........",
+                "...........c......aceeeeeeeeeca.....ac..........",
+                "..........ac......acaaaaeaacac......ac..........",
+                "..........ac......ac....a.acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......a.c.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                "................eeeeeeccccceeeeee...............",
+                "...............eeeeccccccccccceeee..............",
+                "..............eeeeccccccccccccceeee.............",
+                ".............eeeedddddddddddddddeeee............",
+                ".............eeecdddddddddddddddceee............",
+                "............eeeacdddddddddddddddcaeee...........",
+                "............ee.acdddddddddddddddca.ee...........",
+                "...........eeeaccdddddddddddddddccaeee..........",
+                "...........eeaaacdddddddddddddddcaaaee..........",
+                "..........eeeaabcdddddddddddddddcbaaeee.........",
+                "..........ee.aabcddaaaaaaaaaaaddcbaa.ee.........",
+                "..........eeaabbcccaaaaaaaaaaacccbbaaee.........",
+                "..........eeaabbbhghaaaaaaahghccbbbaaee.........",
+                "..........eeaabbbhhhaahghaahhhcchghaaee.........",
+                "..........eeaabbbhhhaahhhaahhhcbhhhaaee.........",
+                ".........eeeaabbbbbaaahhhaaaaabbhhhaaeee........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeabbbbbbaaaaaaaaaaabbbbbbaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbaaaaaaaaaaabbbbbaaee.........",
+                "..........eeaabbbbbbbbbbbbbbbbbbbbbaaee.........",
+                "..........eeeabbbbbbbbbbbbbbbbbbbbbaeee.........",
+                "...........eeabbbbbbhghghghghbbbbbbaee..........",
+                "...........eeebbbbbbhhhhhhhhhbbbbbbeee..........",
+                "............eeabbbbbhhhhhhhhhbbbbbaee...........",
+                "............eeebbbbbbbbbbbbbbbbbbbeee...........",
+                "............ceeebbcbbbbbcbbbbbcbbeeec...........",
+                "............ceeeebcbbbbbcbbbbbcbeeeec...........",
+                "............c.eeeecbbbbbacbbbbceeee.c...........",
+                "...........ac..eeeebbbbbbcbbbaeeee..c...........",
+                "...........c....eeeeeebbbcbeeeeee...c...........",
+                "...........c.....aeeeeeeeeeeeeea....c...........",
+                "...........c......caeeeeeeeeeca.....c...........",
+                "...........c......acaaaaeacaac......ac..........",
+                "..........ac......ac....a.c.ac......ac..........",
+                "..........ac......ac......acac......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                "..........c.......ac......acc.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........ac.......ac.......ac.......ac..........",
+                ".........a........a........a........a...........",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bfffbbbbbaaaaaaaccccccccccccccccaa...c.......",
+                "...bfffbbbbbaaaaaacccccccccccccccccaaa.c........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbac.........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbcaa........",
+                ".....ghghghghaaaaccccccccccccccccccbbbaa........",
+                ".....hhhhhhhhaaccccccccccccccccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...ab........",
+                "..............b...aaaaabaaaaaaaba......b........",
+                "..............b.......ab.a.....b.......ab.......",
+                "..............b........b.......ab.......ab......",
+                "..............b........b........b.......ab......",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab........ab.......ab....",
+                "..............ab.......ab........ab.......a.b...",
+                "..............ab........ab.......a.b.......ab...",
+                "..............ab........ab........ab.......a.b..",
+                "..............a.........a.........a.........a...",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bfffbbbbbaaaaaaaccccccccccccccccaa...c.......",
+                "...bfffbbbbbaaaaaacccccccccccccccccaaa.c........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbac.........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbcaa........",
+                ".....ghghghghaaaaccccccccccccccccccbbbaa........",
+                ".....hhhhhhhhaaccccccccccccccccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...b.........",
+                ".............ab...aaaabaaaaaaabaa......b........",
+                ".............b........b..a....ab.......b........",
+                ".............b........b.......ab.......ab.......",
+                ".............b........b.......ab.......ab.......",
+                "............ab.......ab........b........b.......",
+                "............ab.......ab........b........ab......",
+                "............b........ab........ab.......ab......",
+                "............b........ab........ab.......a.b.....",
+                "...........ab........ab........ab........ab.....",
+                "...........a.........a.........a.........a......",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bfffbbbbbaaaaaaaccccccccccccccccaa...c.......",
+                "...bfffbbbbbaaaaaacccccccccccccccccaaa.c........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbac.........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbcaa........",
+                ".....ghghghghaaaaccccccccccccccccccbbbaa........",
+                ".....hhhhhhhhaaccccccccccccccccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...ab........",
+                "..............b...aaaaabaaaaaaaba......b........",
+                "..............b.......ab.a.....b.......ab.......",
+                "..............b........b.......ab.......ab......",
+                "..............b........b........b.......ab......",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab........ab.......ab....",
+                "..............ab.......ab........ab.......a.b...",
+                "..............ab........ab.......a.b.......ab...",
+                "..............ab........ab........ab.......a.b..",
+                "..............a.........a.........a.........a...",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bfffbbbbbaaaaaaaccccccccccccccccaa...c.......",
+                "...bfffbbbbbaaaaaacccccccccccccccccaaa.c........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbac.........",
+                "...bbbbbbbbbaaaaaacccccccccccccccccbbcaa........",
+                ".....ghghghghaaaaccccccccccccccccccbbbaa........",
+                ".....hhhhhhhhaaccccccccccccccccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaaabaaa....b........",
+                "..............ab..aaaaabaaaaaaaba......ab.......",
+                "...............b.......b.a......b.......b.......",
+                "...............b........b.......ab.......b......",
+                "...............ab.......b........b.......ab.....",
+                "...............ab.......ab.......ab.......ab....",
+                "................b........b........ab.......ab...",
+                "................ab.......ab.......ab........ab..",
+                "................ab.......ab........ab.......ab..",
+                "................ab........ab.......a.b.......ab.",
+                ".................ab.......ab........ab........ab",
+                ".................ab........ab.......a.b.......a.",
+                ".................a.........a.........a.........a",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bhhhbbbbbaaaaagacccgccccgcccccccaa...c.......",
+                "...bhhhbbbbbaaaaagccccgccccgcccccccaaa.c........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbac.........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbcaa........",
+                ".....ghghghghaaaagccccgccccgcccccccbbbaa........",
+                ".....hhhhhhhhaaccgccccgccccgcccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...ab........",
+                "..............b...aaaaabaaaaaaaba......b........",
+                "..............b.......ab.a.....b.......ab.......",
+                "..............b........b.......ab.......ab......",
+                "..............b........b........b.......ab......",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab........ab.......ab....",
+                "..............ab.......ab........ab.......a.b...",
+                "..............ab........ab.......a.b.......ab...",
+                "..............ab........ab........ab.......a.b..",
+                "..............a.........a.........a.........a...",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bhhhbbbbbaaaaagacccgccccgcccccccaa...c.......",
+                "...bhhhbbbbbaaaaagccccgccccgcccccccaaa.c........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbac.........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbcaa........",
+                ".....ghghghghaaaagccccgccccgcccccccbbbaa........",
+                ".....hhhhhhhhaaccgccccgccccgcccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...b.........",
+                ".............ab...aaaabaaaaaaabaa......b........",
+                ".............b........b..a....ab.......b........",
+                ".............b........b.......ab.......ab.......",
+                ".............b........b.......ab.......ab.......",
+                "............ab.......ab........b........b.......",
+                "............ab.......ab........b........ab......",
+                "............b........ab........ab.......ab......",
+                "............b........ab........ab.......a.b.....",
+                "...........ab........ab........ab........ab.....",
+                "...........a.........a.........a.........a......",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bhhhbbbbbaaaaagacccgccccgcccccccaa...c.......",
+                "...bhhhbbbbbaaaaagccccgccccgcccccccaaa.c........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbac.........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbcaa........",
+                ".....ghghghghaaaagccccgccccgcccccccbbbaa........",
+                ".....hhhhhhhhaaccgccccgccccgcccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaabaaaa...ab........",
+                "..............b...aaaaabaaaaaaaba......b........",
+                "..............b.......ab.a.....b.......ab.......",
+                "..............b........b.......ab.......ab......",
+                "..............b........b........b.......ab......",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab.......ab.......ab.....",
+                "..............ab.......ab........ab.......ab....",
+                "..............ab.......ab........ab.......a.b...",
+                "..............ab........ab.......a.b.......ab...",
+                "..............ab........ab........ab.......a.b..",
+                "..............a.........a.........a.........a...",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "..................d...d...d...d...d.............",
+                "..................d...d...d...d...d.............",
+                "...........a......d...d...d...d...d.............",
+                "........aaaaaaa..d...d...d...d...d...........c..",
+                "......aaaaaaaaaaad...d...d...d...d..........c...",
+                ".....aaaaaaaaaaaad...d...d...d...d.........c....",
+                ".....aaaaaaaaaaaadcccdcccdcccdcccdc.......c.....",
+                "...bbbbbbbbbaaaaaaccccccccccccccccc......c......",
+                "...bhhhbbbbbaaaaagacccgccccgcccccccaa...c.......",
+                "...bhhhbbbbbaaaaagccccgccccgcccccccaaa.c........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbac.........",
+                "...bbbbbbbbbaaaaagccccgccccgcccccccbbcaa........",
+                ".....ghghghghaaaagccccgccccgcccccccbbbaa........",
+                ".....hhhhhhhhaaccgccccgccccgcccccccbbbbaa.......",
+                "...........aabbccccccccccccccccccccbbbaa........",
+                "...........aabbbbbbbbbbbbbbbbbbbbbbbbbaa........",
+                "............aabbbbbbbbbbbbbbbbbbbbbbbaa.........",
+                ".............aaabbbbbbbbbbbbbbbbbbbaaa..........",
+                "..............baaabbbbbbbbbbbbbbbaaaa.b.........",
+                "..............b.aaaaaabaabaaaaabaaa....b........",
+                "..............ab..aaaaabaaaaaaaba......ab.......",
+                "...............b.......b.a......b.......b.......",
+                "...............b........b.......ab.......b......",
+                "...............ab.......b........b.......ab.....",
+                "...............ab.......ab.......ab.......ab....",
+                "................b........b........ab.......ab...",
+                "................ab.......ab.......ab........ab..",
+                "................ab.......ab........ab.......ab..",
+                "................ab........ab.......a.b.......ab.",
+                ".................ab.......ab........ab........ab",
+                ".................ab........ab.......a.b.......a.",
+                ".................a.........a.........a.........a",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                "................................................",
+                "........................g.......................",
+                ".....................ciiiicc....................",
+                "...................ccciiiicccc..................",
+                "...................ccciiiicccc..................",
+                "..................cccciiiiccccc.................",
+                ".................ccccciiiicccccc................",
+                "................acddddiiiidddddca...............",
+                "................acddddiiiidddddca...............",
+                "...............aacdddddddddddddcaa..............",
+                "...............accdddddddddddddcca..............",
+                "..............aabcdddddddddddddcbaa.............",
+                "..............aabcdddddddddddddcbaa.............",
+                ".............aaabcccccccccccccccbaaa............",
+                ".............aabbciiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbbiccccccccccbbbbaa............",
+                ".............aabbbbibcccccccbbbbbbaa............",
+                ".............aacbbbibbbbcbbbbbbbbcaa............",
+                "............aacbbbbibbbbbbbbbbbbbbcaa...........",
+                ".............acbbbbbbbbbbbbbbbbbbbca............",
+                ".............cabbbbbbbbbibbbbbbbbbac............",
+                "............caabbbbbbbbbibbbbbbbbbaac...........",
+                "...........c.aabbbbbbbbbibbbbbbbbbaa.c..........",
+                "...........c.aabbbbbbbbbibbbbbbbbbaa.c..........",
+                "..........c..aabbbbbbbbbbbbbbbbbbbaa..c.........",
+                ".........c...aaabbcbbbcbbbcbbicbbaaa...c........",
+                "........c.....aabbcbbbcbbbcbbicbbaa.....c.......",
+                "........c.....aabbcbbbcbbbcbbicbbaa.....c.......",
+                ".......c.......aabcbbbacbbcbbiacaa.......c......",
+                "...............aaacbbbbcbacbbbbcaa..............",
+                "................aacbbbbcbacbbbbca...............",
+                "................aacbbbbcbacbbbaca...............",
+                ".................acabbbcbacbbaac................",
+                ".................caaabbaccbbaaaac...............",
+                ".................c.aaaaaccaaaa.ac...............",
+                ".................c...aaaccaa...ac...............",
+                ".................c.....acc.....ac...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................g.......................",
+                ".....................ciiiicc....................",
+                "...................ccciiiicccc..................",
+                "...................ccciiiicccc..................",
+                "..................cccciiiiccccc.................",
+                ".................ccccciiiicccccc................",
+                "................acddddiiiidddddca...............",
+                "................acddddiiiidddddca...............",
+                "...............aacdddddddddddddcaa..............",
+                "...............accdddddddddddddcca..............",
+                "..............aabcdddddddddddddcbaa.............",
+                "..............aabcdddddddddddddcbaa.............",
+                ".............aaabcccccccccccccccbaaa............",
+                ".............aabbciiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbbcccccccccccbbbbaa............",
+                ".............aabbbbbbcccccccbibbbbaa............",
+                ".............aacbbbbbbbbcbbbbibbbcaa............",
+                "............aacbbbbibbbbbbbbbibbbbcaa...........",
+                ".............acbbbbibbbbbbbbbibbbbca............",
+                ".............cabbbbibbbbbbbbbbbbbbac............",
+                "............caabbbbibbbbbbbbbbbbbbaac...........",
+                "...........c.aabbbbbbbbbbbbbbbbbbbaa.c..........",
+                "...........c.aabbbbbbbbbibbbbbbbbbaa.c..........",
+                "..........c..aabbbbbbbbbibbbbbbbbbaa..c.........",
+                ".........c...aaabbcbbbcbibcbbbcbbaaa...c........",
+                "........c.....aabbcbbbcbibcbbbcbbaa.....c.......",
+                "........c.....aabbcbbbcbbbcbbbcbbaa.....c.......",
+                ".......c.......aabcbbbacbbcbbbacaa.......c......",
+                "...............aaacbbbbcbacbbbbcaa..............",
+                "................aacbbbbcbacbbbbca...............",
+                "................aacbbbbcbacbbbaca...............",
+                ".................caabbbaccbbbaaac...............",
+                ".................caaabbaccbbaaaac...............",
+                ".................c.aaaaaccaaaa.ac...............",
+                "................ac...aaaacaa....c...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................g.......................",
+                ".....................ciiiicc....................",
+                "...................ccciiiicccc..................",
+                "...................ccciiiicccc..................",
+                "..................cccciiiiccccc.................",
+                ".................ccccciiiicccccc................",
+                "................acddddiiiidddddca...............",
+                "................acddddiiiidddddca...............",
+                "...............aacdddddddddddddcaa..............",
+                "...............accdddddddddddddcca..............",
+                "..............aabcdddddddddddddcbaa.............",
+                "..............aabcdddddddddddddcbaa.............",
+                ".............aaabcccccccccccccccbaaa............",
+                ".............aabbciiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbbcccccccccccbbbbaa............",
+                ".............aabbbbbbcccccccbbbbbbaa............",
+                ".............aacbbbbbbbbcbbbbbbbbcaa............",
+                "............aacbbbbbbbbbbbbbbbbbbbcaa...........",
+                ".............acbbbbbbbbbbbbbbibbbbca............",
+                ".............cabbbbbbbbbbbbbbibbbbac............",
+                "............caabbbbibbbbbbbbbibbbbaac...........",
+                "...........c.aabbbbibbbbbbbbbibbbbaa.c..........",
+                "...........c.aabbbbibbbbbbbbbbbbbbaa.c..........",
+                "..........c..aabbbbibbbbbbbbbbbbbbaa..c.........",
+                ".........c...aaabbcbbbcbbbcbbbcbbaaa...c........",
+                "........c.....aabbcbbbcbibcbbbcbbaa.....c.......",
+                "........c.....aabbcbbbcbibcbbbcbbaa.....c.......",
+                ".......c.......aabcbbbacibcbbbacaa.......c......",
+                "...............aaacbbbbciacbbbbcaa..............",
+                "................aacbbbbcbacbbbbca...............",
+                "................aacbbbbcbacbbbaca...............",
+                ".................acabbbcbacbbaac................",
+                ".................caaabbaccbbaaaac...............",
+                ".................c.aaaaaccaaaa.ac...............",
+                ".................c...aaaccaa...ac...............",
+                ".................c.....acc.....ac...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................g.......................",
+                ".....................ciiiicc....................",
+                "...................ccciiiicccc..................",
+                "...................ccciiiicccc..................",
+                "..................cccciiiiccccc.................",
+                ".................ccccciiiicccccc................",
+                "................acddddiiiidddddca...............",
+                "................acddddiiiidddddca...............",
+                "...............aacdddddddddddddcaa..............",
+                "...............accdddddddddddddcca..............",
+                "..............aabcdddddddddddddcbaa.............",
+                "..............aabcdddddddddddddcbaa.............",
+                ".............aaabcccccccccccccccbaaa............",
+                ".............aabbciiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbiiiiicccciiiiibbaa............",
+                ".............aabbbbcccccccccccbbbbaa............",
+                ".............aabbbbbbcccccccbbbbbbaa............",
+                ".............aacbbbbbbbbibbbbbbbbcaa............",
+                "............aacbbbbbbbbbibbbbbbbbbcaa...........",
+                ".............acbbbbbbbbbibbbbbbbbbca............",
+                ".............cabbbbbbbbbibbbbbbbbbac............",
+                "............caabbbbbbbbbbbbbbbbbbbaac...........",
+                "...........c.aabbbbbbbbbbbbbbibbbbaa.c..........",
+                "...........c.aabbbbbbbbbbbbbbibbbbaa.c..........",
+                "..........c..aabbbbibbbbbbbbbibbbbaa..c.........",
+                ".........c...aaabbcibbcbbbcbbicbbaaa...c........",
+                "........c.....aabbcibbcbbbcbbbcbbaa.....c.......",
+                "........c.....aabbcibbcbbbcbbbcbbaa.....c.......",
+                ".......c.......aabcbbbacbbcbbbacaa.......c......",
+                "...............aabcbbbacbbcbbbacaa..............",
+                "................aacbbbbcbacbbbbca...............",
+                "................aacbbbbcbacbbbaca...............",
+                ".................acabbbcbacbbaac................",
+                ".................acaabbcbacbaaac................",
+                ".................c.aaaaaccaaaa.ac...............",
+                ".................c...aaaccaa...ac...............",
+                ".................c.....acc.....ac...............",
+                ".................c.....acc.....ac...............",
+                "................ac......ac......c...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                ".................eeeeeeiiieeeeee................",
+                "................eeeecciiiiccceeee...............",
+                "...............eeeeccciiiicccceeee..............",
+                "..............eeeccccciiiicccccceee.............",
+                "..............eeecddddiiiidddddceee.............",
+                ".............eeeacddddiiiidddddcaeee............",
+                ".............eeaacdddddddddddddcaaee............",
+                "............eeeaccdddddddddddddccaeee...........",
+                "............eeaabcdddddddddddddcbaaee...........",
+                "...........eeeaabcdddddddddddddcbaaeee..........",
+                "...........eeaaabcccccccccccccccbaaaee..........",
+                "...........eeaabbciiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbbiccccccccccbbbbaaee..........",
+                "...........eeaabbbbibcccccccbbbbbbaaee..........",
+                "..........eeeaacbbbibbbbcbbbbbbbbcaaeee.........",
+                "...........eeacbbbbibbbbbbbbbbbbbbcaee..........",
+                "...........eeacbbbbbbbbbbbbbbbbbbbcaee..........",
+                "...........eecabbbbbbbbbibbbbbbbbbacee..........",
+                "...........eeaabbbbbbbbbibbbbbbbbbaaee..........",
+                "...........eeaabbbbbbbbbibbbbbbbbbaaee..........",
+                "...........eeaabbbbbbbbbibbbbbbbbbaaee..........",
+                "..........ceeeabbbbbbbbbbbbbbbbbbbaeeec.........",
+                ".........c..eeaabbcbbbcbbbcbbicbbaaee..c........",
+                "........c...eeeabbcbbbcbbbcbbicbbaeee...c.......",
+                "........c....eeabbcbbbcbbbcbbicbbaee....c.......",
+                ".......c.....eeeabcbbbacbbcbbiacaeee.....c......",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "...............eeeebbbbcbacbbbeeee..............",
+                "................eeeebbbcbacbbeeee...............",
+                ".................eeeeeeacceeeeeec...............",
+                ".................ceeeeeeeeeeeeeac...............",
+                ".................c..eeeeeeeee..ac...............",
+                ".................c.....aec.....ac...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                ".................eeeeeeiiieeeeee................",
+                "................eeeecciiiiccceeee...............",
+                "...............eeeeccciiiicccceeee..............",
+                "..............eeeccccciiiicccccceee.............",
+                "..............eeecddddiiiidddddceee.............",
+                ".............eeeacddddiiiidddddcaeee............",
+                ".............eeaacdddddddddddddcaaee............",
+                "............eeeaccdddddddddddddccaeee...........",
+                "............eeaabcdddddddddddddcbaaee...........",
+                "...........eeeaabcdddddddddddddcbaaeee..........",
+                "...........eeaaabcccccccccccccccbaaaee..........",
+                "...........eeaabbciiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbbcccccccccccbbbbaaee..........",
+                "...........eeaabbbbbbcccccccbibbbbaaee..........",
+                "..........eeeaacbbbbbbbbcbbbbibbbcaaeee.........",
+                "...........eeacbbbbibbbbbbbbbibbbbcaee..........",
+                "...........eeacbbbbibbbbbbbbbibbbbcaee..........",
+                "...........eecabbbbibbbbbbbbbbbbbbacee..........",
+                "...........eeaabbbbibbbbbbbbbbbbbbaaee..........",
+                "...........eeaabbbbbbbbbbbbbbbbbbbaaee..........",
+                "...........eeaabbbbbbbbbibbbbbbbbbaaee..........",
+                "..........ceeeabbbbbbbbbibbbbbbbbbaeeec.........",
+                ".........c..eeaabbcbbbcbibcbbbcbbaaee..c........",
+                "........c...eeeabbcbbbcbibcbbbcbbaeee...c.......",
+                "........c....eeabbcbbbcbbbcbbbcbbaee....c.......",
+                ".......c.....eeeabcbbbacbbcbbbacaeee.....c......",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "...............eeeebbbbcbacbbbeeee..............",
+                "................eeeebbbaccbbbeeee...............",
+                ".................eeeeeeacceeeeeec...............",
+                ".................ceeeeeeeeeeeeeac...............",
+                "................ac..eeeeeeeee...c...............",
+                "................ac......ec......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "........................e.......................",
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                ".................eeeeeeiiieeeeee................",
+                "................eeeecciiiiccceeee...............",
+                "...............eeeeccciiiicccceeee..............",
+                "..............eeeccccciiiicccccceee.............",
+                "..............eeecddddiiiidddddceee.............",
+                ".............eeeacddddiiiidddddcaeee............",
+                ".............eeaacdddddddddddddcaaee............",
+                "............eeeaccdddddddddddddccaeee...........",
+                "............eeaabcdddddddddddddcbaaee...........",
+                "...........eeeaabcdddddddddddddcbaaeee..........",
+                "...........eeaaabcccccccccccccccbaaaee..........",
+                "...........eeaabbciiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbbcccccccccccbbbbaaee..........",
+                "...........eeaabbbbbbcccccccbbbbbbaaee..........",
+                "..........eeeaacbbbbbbbbcbbbbbbbbcaaeee.........",
+                "...........eeacbbbbbbbbbbbbbbbbbbbcaee..........",
+                "...........eeacbbbbbbbbbbbbbbibbbbcaee..........",
+                "...........eecabbbbbbbbbbbbbbibbbbacee..........",
+                "...........eeaabbbbibbbbbbbbbibbbbaaee..........",
+                "...........eeaabbbbibbbbbbbbbibbbbaaee..........",
+                "...........eeaabbbbibbbbbbbbbbbbbbaaee..........",
+                "..........ceeeabbbbibbbbbbbbbbbbbbaeeec.........",
+                ".........c..eeaabbcbbbcbbbcbbbcbbaaee..c........",
+                "........c...eeeabbcbbbcbibcbbbcbbaeee...c.......",
+                "........c....eeabbcbbbcbibcbbbcbbaee....c.......",
+                ".......c.....eeeabcbbbacibcbbbacaeee.....c......",
+                "..............eeeacbbbbciacbbbbceee.............",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "...............eeeebbbbcbacbbbeeee..............",
+                "................eeeebbbcbacbbeeee...............",
+                ".................eeeeeeacceeeeeec...............",
+                ".................ceeeeeeeeeeeeeac...............",
+                ".................c..eeeeeeeee..ac...............",
+                ".................c.....aec.....ac...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "....................eeeeeeeee...................",
+                "..................eeeeeeeeeeeee.................",
+                ".................eeeeeeiiieeeeee................",
+                "................eeeecciiiiccceeee...............",
+                "...............eeeeccciiiicccceeee..............",
+                "..............eeeccccciiiicccccceee.............",
+                "..............eeecddddiiiidddddceee.............",
+                ".............eeeacddddiiiidddddcaeee............",
+                ".............eeaacdddddddddddddcaaee............",
+                "............eeeaccdddddddddddddccaeee...........",
+                "............eeaabcdddddddddddddcbaaee...........",
+                "...........eeeaabcdddddddddddddcbaaeee..........",
+                "...........eeaaabcccccccccccccccbaaaee..........",
+                "...........eeaabbciiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbiiiiicccciiiiibbaaee..........",
+                "...........eeaabbbbcccccccccccbbbbaaee..........",
+                "...........eeaabbbbbbcccccccbbbbbbaaee..........",
+                "..........eeeaacbbbbbbbbibbbbbbbbcaaeee.........",
+                "...........eeacbbbbbbbbbibbbbbbbbbcaee..........",
+                "...........eeacbbbbbbbbbibbbbbbbbbcaee..........",
+                "...........eecabbbbbbbbbibbbbbbbbbacee..........",
+                "...........eeaabbbbbbbbbbbbbbbbbbbaaee..........",
+                "...........eeaabbbbbbbbbbbbbbibbbbaaee..........",
+                "...........eeaabbbbbbbbbbbbbbibbbbaaee..........",
+                "..........ceeeabbbbibbbbbbbbbibbbbaeeec.........",
+                ".........c..eeaabbcibbcbbbcbbicbbaaee..c........",
+                "........c...eeeabbcibbcbbbcbbbcbbaeee...c.......",
+                "........c....eeabbcibbcbbbcbbbcbbaee....c.......",
+                ".......c.....eeeabcbbbacbbcbbbacaeee.....c......",
+                "..............eeebcbbbacbbcbbbaceee.............",
+                "..............eeeacbbbbcbacbbbbceee.............",
+                "...............eeeebbbbcbacbbbeeee..............",
+                "................eeeebbbcbacbbeeee...............",
+                ".................eeeeeecbaeeeeee................",
+                ".................ceeeeeeeeeeeeeac...............",
+                ".................c..eeeeeeeee..ac...............",
+                ".................c.....aec.....ac...............",
+                ".................c.....acc.....ac...............",
+                "................ac......ac......c...............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................ac......ac......ac..............",
+                "................a.......a.......a...............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                ".....f..................a.......................",
+                "................aaaaaaaacaaaaaaaa...............",
+                ".............aaacccccccfcccccccccaaa............",
+                "...........aacccccccccccccccccccccccaa..........",
+                "..........agcccccccccccccccccccccccccca..f......",
+                "........aaccccccccccccccccccccccfccccccaa.......",
+                "........acddddddddddddddddgddddddddddddca.......",
+                ".......aacddddfdddfddddddddddddddddddddcaa......",
+                ".......accddgddddddddddddddddddddddddddcca......",
+                "......aaacddddddddddddddddddddddfddddddcaaa.....",
+                ".......aaccccccccccccccccgccccccccccccccaa......",
+                ".......aaacccccccccfcccccccccccccccccccaaa......",
+                "........aaacccccccccccccccccccccccccccaaa.......",
+                "........aaaaacccccccccccccccccccccccaaaaa.......",
+                "..........aaaaaacccccccccccccccccaaaaaa.........",
+                "...........aaaaaaaaaaaaacaaaaaaaaaaaaa..........",
+                ".............aaaaaffffaaaaaffffaaaaa............",
+                "................aaffffaaaaaffffaa...............",
+                "..................ffffddaddffff.................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aaagagagaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........f...............a.......................",
+                "................aaaaaaaacaaaaaaaa...............",
+                ".............aaaccccccccccfccccccaaa............",
+                "...........aacccccccccccccccccccccccaa..........",
+                "......f...agcccccccccccccccccccccccccca.........",
+                "........aaccccccccccccccccccccccfccccccaa.......",
+                "........acddddddddddddddddgddddddddddddca.......",
+                ".......aacdddddddffddddddddddddddddddddcaa......",
+                ".......accddgddddddddddddddddddddddddddcca......",
+                "......aaacdddddddddddddddddddddddddfdddcaaa.....",
+                ".......aaccccccccccccccccgccccccccccccccaa......",
+                ".......aaacccccccccfcccccccccccccccccccaaa......",
+                "........aaacccccccccccccccccccccccccccaaa.......",
+                "........aaaaacccccccccccccccccccccccaaaaa.......",
+                "..........aaaaaacccccccccccccccccaaaaaa.........",
+                "...........aaaaaaaaaaaaacaaaaaaaaaaaaa..........",
+                ".............aaaaaffffaaaaaffffaaaaa............",
+                "................aaffffaaaaaffffaa...............",
+                "..................ffffddaddffff.................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aaagagagaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........c.....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....ac......ac......c.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....cac.....ac......ac......",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................a.......................",
+                "................aaaaaaaacaaaaaaaa.....f.........",
+                ".............aaacccccccccccccccccaaa............",
+                "...........aacccccccccccccccccccccccaa..........",
+                "..........afcccccccccccccccccccccccccca.........",
+                "........aaccccccccccccccccccccccfccccccaa.......",
+                "........acddddddddddddddddgddfdddddddddca.......",
+                ".......aacddddddddfddddddddddddddddddddcaa......",
+                ".......acfddgddddddddddddddddddddddddddcca......",
+                "......aaacdddddddddddddddddddddddddddddcaaa.....",
+                ".......aaccccccccccccccccgccccccccccccccaa......",
+                ".......aaacccccccccffccccccccccccccccccaaa......",
+                "........aaacccccccccccccccccccccccccccaaa.......",
+                "........aaaaacccccccccccccccccccccccaaaaa.......",
+                "..........aaaaaacccccccccccccccccaaaaaa.........",
+                "...........aaaaaaaaaaaaacaaaaaaaaaaaaa..........",
+                ".............aaaaaffffaaaaaffffaaaaa............",
+                "................aaffffaaaaaffffaa...............",
+                "..................ffffddaddffff.................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aaagagagaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................a.......................",
+                "................aaaaaaaacaaaaaaaa...............",
+                ".............aaacccccccccccccccccaaa............",
+                "...........aaccccccccccfccccccccccccaa..........",
+                "..........agcccccccccccccccccccccccccca.........",
+                "........aaccccccccccccccccccccccfccccccaaf......",
+                "........acddddddddddddddddgddddddddddddca.......",
+                ".......aacddddddddfddddddddddddddddddddcaa......",
+                ".......accddgdfddddddddddddddddddddddddcca......",
+                "......aaacdddddddddddddddddddddddddddddcaaa.....",
+                ".......aaccccccccccccccccgccccccfcccccccaa......",
+                ".......aaacccccccccfcccccccccccccccccccaaa......",
+                "........aaacfcccccccccccccccccccccccccaaa.......",
+                "........aaaaacccccccccccccccccccccccaaaaa.......",
+                "..........aaaaaacccccccccccccccccaaaaaa.........",
+                "...........aaaaaaaaaaaaacaaaaaaaaaaaaa..........",
+                ".............aaaaaffffaaaaaffffaaaaa............",
+                "................aaffffaaaaaffffaa...............",
+                "..................ffffddaddffff.................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aaagagagaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aaaaaaaaaaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....cac.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                ".................eeeeeeeeeeeeeee................",
+                ".....f........eeeeeeeee.a.eeeeeeeee.............",
+                "............eeeeeaaaaaaacaaaaaaaeeeee...........",
+                "..........eeeeeacccccccfcccccccccaeeeee.........",
+                ".........eeeeccccccccccccccccccccccceeee........",
+                "........eeegcccccccccccccccccccccccccceeef......",
+                ".......eeeccccccccccccccccccccccfcccccceee......",
+                "......eeecddddddddddddddddgddddddddddddceee.....",
+                ".....eeeecddddfdddfddddddddddddddddddddceeee....",
+                ".....eeeccddgddddddddddddddddddddddddddcceee....",
+                ".....eeeacddddddddddddddddddddddfddddddcaeee....",
+                ".....eeeaccccccccccccccccgccccccccccccccaeee....",
+                "....eeeeaacccccccccfcccccccccccccccccccaaeeee...",
+                ".....eeeaaacccccccccccccccccccccccccccaaaeee....",
+                ".....eeeaaaaacccccccccccccccccccccccaaaaaeee....",
+                ".....eee..aaaaaacccccccccccccccccaaaaaa..eee....",
+                ".....eeee..aaaaaaaaaaaaacaaaaaaaaaaaaa..eeee....",
+                "......eee....aaaaaffffaaaaaffffaaaaa....eee.....",
+                ".......eee......aaffffaaaaaffffaa......eee......",
+                "........eee.......ffffddaddffff.......eee.......",
+                ".........eeee......aadddddddaa......eeee........",
+                "..........eeeee....aadddddddaa....eeeee.........",
+                "............eeeee..aaagagagaaa..eeeee...........",
+                "..............eeeeeeeeeaaaeeeeeeeee.............",
+                ".................eeeeeeeeeeeeeee................",
+                "...................aadddedddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                ".................eeeeeeeeeeeeeee................",
+                "........f.....eeeeeeeee.a.eeeeeeeee.............",
+                "............eeeeeaaaaaaacaaaaaaaeeeee...........",
+                "..........eeeeeaccccccccccfccccccaeeeee.........",
+                ".........eeeeccccccccccccccccccccccceeee........",
+                "......f.eeegcccccccccccccccccccccccccceee.......",
+                ".......eeeccccccccccccccccccccccfcccccceee......",
+                "......eeecddddddddddddddddgddddddddddddceee.....",
+                ".....eeeecdddddddffddddddddddddddddddddceeee....",
+                ".....eeeccddgddddddddddddddddddddddddddcceee....",
+                ".....eeeacdddddddddddddddddddddddddfdddcaeee....",
+                ".....eeeaccccccccccccccccgccccccccccccccaeee....",
+                "....eeeeaacccccccccfcccccccccccccccccccaaeeee...",
+                ".....eeeaaacccccccccccccccccccccccccccaaaeee....",
+                ".....eeeaaaaacccccccccccccccccccccccaaaaaeee....",
+                ".....eee..aaaaaacccccccccccccccccaaaaaa..eee....",
+                ".....eeee..aaaaaaaaaaaaacaaaaaaaaaaaaa..eeee....",
+                "......eee....aaaaaffffaaaaaffffaaaaa....eee.....",
+                ".......eee......aaffffaaaaaffffaa......eee......",
+                "........eee.......ffffddaddffff.......eee.......",
+                ".........eeee......aadddddddaa......eeee........",
+                "..........eeeee....aadddddddaa....eeeee.........",
+                "............eeeee..aaagagagaaa..eeeee...........",
+                "..............eeeeeeeeeaaaeeeeeeeee.............",
+                ".................eeeeeeeeeeeeeee................",
+                "...................aadddedddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........c.....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....ac......ac......c.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....cac.....ac......ac......",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                "........................e.......................",
+                ".................eeeeeeeeeeeeeee................",
+                "..............eeeeeeeee.a.eeeeeeeee.............",
+                "............eeeeeaaaaaaacaaaaaaaeeeee.f.........",
+                "..........eeeeeacccccccccccccccccaeeeee.........",
+                ".........eeeeccccccccccccccccccccccceeee........",
+                "........eeefcccccccccccccccccccccccccceee.......",
+                ".......eeeccccccccccccccccccccccfcccccceee......",
+                "......eeecddddddddddddddddgddfdddddddddceee.....",
+                ".....eeeecddddddddfddddddddddddddddddddceeee....",
+                ".....eeecfddgddddddddddddddddddddddddddcceee....",
+                ".....eeeacdddddddddddddddddddddddddddddcaeee....",
+                ".....eeeaccccccccccccccccgccccccccccccccaeee....",
+                "....eeeeaacccccccccffccccccccccccccccccaaeeee...",
+                ".....eeeaaacccccccccccccccccccccccccccaaaeee....",
+                ".....eeeaaaaacccccccccccccccccccccccaaaaaeee....",
+                ".....eee..aaaaaacccccccccccccccccaaaaaa..eee....",
+                ".....eeee..aaaaaaaaaaaaacaaaaaaaaaaaaa..eeee....",
+                "......eee....aaaaaffffaaaaaffffaaaaa....eee.....",
+                ".......eee......aaffffaaaaaffffaa......eee......",
+                "........eee.......ffffddaddffff.......eee.......",
+                ".........eeee......aadddddddaa......eeee........",
+                "..........eeeee....aadddddddaa....eeeee.........",
+                "............eeeee..aaagagagaaa..eeeee...........",
+                "..............eeeeeeeeeaaaeeeeeeeee.............",
+                ".................eeeeeeeeeeeeeee................",
+                "...................aadddedddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "........................e.......................",
+                ".................eeeeeeeeeeeeeee................",
+                "..............eeeeeeeee.a.eeeeeeeee.............",
+                "............eeeeeaaaaaaacaaaaaaaeeeee...........",
+                "..........eeeeeacccccccccccccccccaeeeee.........",
+                ".........eeeeccccccccccfcccccccccccceeee........",
+                "........eeegcccccccccccccccccccccccccceee.......",
+                ".......eeeccccccccccccccccccccccfcccccceee......",
+                "......eeecddddddddddddddddgddddddddddddceee.....",
+                ".....eeeecddddddddfddddddddddddddddddddceeee....",
+                ".....eeeccddgdfddddddddddddddddddddddddcceee....",
+                ".....eeeacdddddddddddddddddddddddddddddcaeee....",
+                ".....eeeaccccccccccccccccgccccccfcccccccaeee....",
+                "....eeeeaacccccccccfcccccccccccccccccccaaeeee...",
+                ".....eeeaaacfcccccccccccccccccccccccccaaaeee....",
+                ".....eeeaaaaacccccccccccccccccccccccaaaaaeee....",
+                ".....eee..aaaaaacccccccccccccccccaaaaaa..eee....",
+                ".....eeee..aaaaaaaaaaaaacaaaaaaaaaaaaa..eeee....",
+                "......eee....aaaaaffffaaaaaffffaaaaa....eee.....",
+                ".......eee......aaffffaaaaaffffaa......eee......",
+                "........eee.......ffffddaddffff.......eee.......",
+                ".........eeee......aadddddddaa......eeee........",
+                "..........eeeee....aadddddddaa....eeeee.........",
+                "............eeeee..aaagagagaaa..eeeee...........",
+                "..............eeeeeeeeeaaaeeeeeeeee.............",
+                ".................eeeeeeeeeeeeeee................",
+                "...................aadddedddaa..................",
+                "...................aadddddddaa..................",
+                "...................aadddddddaa..................",
+                "............c....c.aadddddddaa..c....c..........",
+                "............c....c.aaaaaaaaaaa..c....c..........",
+                "...........ac....c.aaaaaaaaaaa..c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....c..c.....c.....c.........",
+                "...........c.....c.....ac.c.....c.....ac........",
+                "..........ac.....c......cac.....c......c........",
+                "..........ac.....c......cac.....c......c........",
+                "..........c......ac.....ac......ac.....ac.......",
+                "..........c......ac.....ac......ac.....ac.......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........ac......ac.....acc.....ac......ac......",
+                ".........c.......ac.....cac.....ac......ac......",
+                ".........c.......ac.....ca.c....ac......a.c.....",
+                "........ac.......ac....ac.ac....ac.......ac.....",
+                "........a........a.....a..a.....a........a......",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                ".......................f........................",
+                ".......................i........................",
+                ".......................i........................",
+                ".......................i........................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "................................................",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaigiaigiaigiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaacccccccccccccccccccaabbbbb.......",
+                "........bbbbbaaccciiiiiiiiiiiiicccaabbbbb.......",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaabbbbbbbbbbbbbbbaaaaa...........",
+                "............aaaaabbiibiibiibiibbaaaaa...........",
+                "...............i.bbiibiibiibiibb.i..............",
+                "...............i.bbbbbbbbbbbbbbb.i..............",
+                "..............ai.bbbbbbbbbbbbbbb..i.............",
+                "..............i.......i...i.......i.............",
+                "..............i.......ai..i.......ai............",
+                "..............i.......ai..i.......ai............",
+                ".............ai........i.ai........i............",
+                ".............ai........aiai........ai...........",
+                ".............i.........aii.........ai...........",
+                ".............i.........a.i.........a.i..........",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "........................f.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "................................................",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaigiaigiaigiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaacccccccccccccccccccaabbbbb.......",
+                "........bbbbbaaccciiiiiiiiiiiiicccaabbbbb.......",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaabbbbbbbbbbbbbbbaaaaa...........",
+                "............aaaaabbiibiibiibiibbaaaaa...........",
+                "...............i.bbiibiibiibiibb.i..............",
+                "...............i.bbbbbbbbbbbbbbb.i..............",
+                "..............ai.bbbbbbbbbbbbbbb..i.............",
+                "..............i.......i...i.......i.............",
+                "..............i.......ai..i.......ai............",
+                "..............i.......ai..i.......ai............",
+                ".............ai........aiai........ai...........",
+                ".............i.........aii.........ai...........",
+                ".............i.........a.i.........a.i..........",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".........................f......................",
+                ".........................i......................",
+                ".........................i......................",
+                ".........................i......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "................................................",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaigiaigiaigiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaacccccccccccccccccccaabbbbb.......",
+                "........bbbbbaaccciiiiiiiiiiiiicccaabbbbb.......",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaabbbbbbbbbbbbbbbaaaaa...........",
+                "............aaaaabbiibiibiibiibbaaaaa...........",
+                "...............i.bbiibiibiibiibb.i..............",
+                "...............i.bbbbbbbbbbbbbbb.i..............",
+                "..............ai.bbbbbbbbbbbbbbb..i.............",
+                "..............i.......i...i.......i.............",
+                "..............i.......ai..i.......ai............",
+                "..............i.......ai..i.......ai............",
+                ".............ai........i.ai........i............",
+                ".............ai........aiai........ai...........",
+                ".............i.........aii.........ai...........",
+                ".............i.........a.i.........a.i..........",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "..........................f.....................",
+                "..........................i.....................",
+                ".........................i......................",
+                ".........................i......................",
+                ".........................i......................",
+                "........................i.......................",
+                "........................i.......................",
+                "................................................",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "............aaacccccccccccccccccccaaa...........",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaigiaigiaigiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaiiiaiiiaiiiaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaaccaaaaaaaaaaaaaaaccaabbbbb.......",
+                "........bbbbbaacccccccccccccccccccaabbbbb.......",
+                "........bbbbbaaccciiiiiiiiiiiiicccaabbbbb.......",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaccciiiiiiiiiiiiicccaaa...........",
+                "............aaaaaaaaaaaaaaaaaaaaaaaaa...........",
+                "............aaaaabbbbbbbbbbbbbbbaaaaa...........",
+                "............aaaaabbiibiibiibiibbaaaaa...........",
+                "...............i.bbiibiibiibiibb.i..............",
+                "...............i.bbbbbbbbbbbbbbb.i..............",
+                "...............i.bbbbbbbbbbbbbbb.ai.............",
+                "..............i.......i...i.......i.............",
+                "..............i.......i...i.......i.............",
+                "..............i.......ai..i.......ai............",
+                "..............i.......ai..i.......ai............",
+                ".............ai........aiai........ai...........",
+                ".............ai........aiai........ai...........",
+                ".............i.........aii.........ai...........",
+                ".............i.........a.i.........a.i..........",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".......................f........................",
+                ".......................i........................",
+                ".......................i........................",
+                ".......................i........................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................e.......................",
+                "...................eeeeeeeeeee..................",
+                ".................eeeeeeeeeeeeeee................",
+                "............aaaeeeeeaaaaaaaaaeeeeeaaa...........",
+                "............aaeeeeaaaaaaaaaaaaaeeeeaa...........",
+                "............aeeeaaaaaaaaaaaaaaaaaeeea...........",
+                "............eeeccccccccccccccccccceee...........",
+                "...........eeeacccccccccccccccccccaeee..........",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........beeebaaccaaaaaaaaaaaaaaaccaabeeeb.......",
+                "........beeebaaccaahghahghahghaaccaabeeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaaaaaaccaabbeeb.......",
+                "........eeebbaaccaaaaaaaiaaaaaaaccaabbeee.......",
+                "........beebbaaccaaaaaaaaiaaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaiaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaiaaaaccaabbeeb.......",
+                "........beeebaacccccccccccccicccccaabeeeb.......",
+                "........beeebaaccciiiiiiiiiiiiicccaabeeeb.......",
+                "..........eeeaaccciiiiiiiiiiiiicccaaeee.........",
+                "..........eeeaaccciiiiiiiiiiiiiiccaaeee.........",
+                "...........eeeaaaaaaaaaaaaaaaaaaiaaeee..........",
+                "............eeeaabbbbbbbbbbbbbbbaieee...........",
+                "............aeeeabbhhbhhbhhbhhbbaeeea...........",
+                "..............eeeebhhbhhbhhbhhbeeee.i...........",
+                "...............eeeeebbbbbbbbbeeeee...i..........",
+                "..............ai.eeeeeeeeeeeeeee..i...i.........",
+                "..............i....eeeeeeeeeee....i....i........",
+                "..............i.......aie.i.......ai....i.......",
+                "..............i.......ai..i.......ai.....i......",
+                ".............ai........i.ai........i......i.....",
+                ".............ai........aiai........ai......i....",
+                ".............i.........aii.........ai.......i...",
+                ".............i.........a.i.........a.i.......i..",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "........................f.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................e.......................",
+                "...................eeeeeeeeeee..................",
+                ".................eeeeeeeeeeeeeee................",
+                "............aaaeeeeeaaaaaaaaaeeeeeaaa...........",
+                "............aaeeeeaaaaaaaaaaaaaeeeeaa...........",
+                "............aeeeaaaaaaaaaaaaaaaaaeeea...........",
+                "............eeeccccccccccccccccccceee...........",
+                "...........eeeacccccccccccccccccccaeee..........",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........beeebaaccaaaaaaaaaaaaaaaccaabeeeb.......",
+                "........beeebaaccaahghahghahghaaccaabeeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaaaaaaccaabbeeb.......",
+                "........eeebbaaccaaaaaaaiaaaaaaaccaabbeee.......",
+                "........beebbaaccaaaaaaaaiaaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaiaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaiaaaaccaabbeeb.......",
+                "........beeebaacccccccccccccicccccaabeeeb.......",
+                "........beeebaaccciiiiiiiiiiiiicccaabeeeb.......",
+                "..........eeeaaccciiiiiiiiiiiiiiccaaeee.........",
+                "..........eeeaaccciiiiiiiiiiiiicicaaeee.........",
+                "...........eeeaaaaaaaaaaaaaaaaaaaiaeee..........",
+                "............eeeaabbbbbbbbbbbbbbbaaeee...........",
+                "............aeeeabbhhbhhbhhbhhbbaeeea...........",
+                "..............eeeebhhbhhbhhbhhbeeee.i...........",
+                "...............eeeeebbbbbbbbbeeeee...i..........",
+                "..............ai.eeeeeeeeeeeeeee..i...i.........",
+                "..............i....eeeeeeeeeee....i....ii.......",
+                "..............i.......aie.i.......ai.....i......",
+                "..............i.......ai..i.......ai......i.....",
+                ".............ai........aiai........ai......i....",
+                ".............i.........aii.........ai.......i...",
+                ".............i.........a.i.........a.i.......i..",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".........................f......................",
+                ".........................i......................",
+                ".........................i......................",
+                ".........................i......................",
+                "........................i.......................",
+                "........................i.......................",
+                "........................e.......................",
+                "...................eeeeeeeeeee..................",
+                ".................eeeeeeeeeeeeeee................",
+                "............aaaeeeeeaaaaaaaaaeeeeeaaa...........",
+                "............aaeeeeaaaaaaaaaaaaaeeeeaa...........",
+                "............aeeeaaaaaaaaaaaaaaaaaeeea...........",
+                "............eeeccccccccccccccccccceee...........",
+                "...........eeeacccccccccccccccccccaeee..........",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........beeebaaccaaaaaaaaaaaaaaaccaabeeeb.......",
+                "........beeebaaccaahghahghahghaaccaabeeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaaaaaaccaabbeeb.......",
+                "........eeebbaaccaaaaaaaiaaaaaaaccaabbeee.......",
+                "........beebbaaccaaaaaaaaiaaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaiaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaiaaaaccaabbeeb.......",
+                "........beeebaacccccccccccccicccccaabeeeb.......",
+                "........beeebaaccciiiiiiiiiiiiicccaabeeeb.......",
+                "..........eeeaaccciiiiiiiiiiiiicccaaeee.........",
+                "..........eeeaaccciiiiiiiiiiiiiiccaaeee.........",
+                "...........eeeaaaaaaaaaaaaaaaaaaiaaeee..........",
+                "............eeeaabbbbbbbbbbbbbbbaieee...........",
+                "............aeeeabbhhbhhbhhbhhbbaeeea...........",
+                "..............eeeebhhbhhbhhbhhbeeee.i...........",
+                "...............eeeeebbbbbbbbbeeeee...i..........",
+                "..............ai.eeeeeeeeeeeeeee..i...i.........",
+                "..............i....eeeeeeeeeee....i....i........",
+                "..............i.......aie.i.......ai....i.......",
+                "..............i.......ai..i.......ai.....i......",
+                ".............ai........i.ai........i......i.....",
+                ".............ai........aiai........ai......i....",
+                ".............i.........aii.........ai.......i...",
+                ".............i.........a.i.........a.i.......i..",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "..........................f.....................",
+                "..........................i.....................",
+                ".........................i......................",
+                ".........................i......................",
+                ".........................i......................",
+                "........................e.......................",
+                "...................eeeeeeeeeee..................",
+                ".................eeeeeeeeeeeeeee................",
+                "............aaaeeeeeaaaaaaaaaeeeeeaaa...........",
+                "............aaeeeeaaaaaaaaaaaaaeeeeaa...........",
+                "............aeeeaaaaaaaaaaaaaaaaaeeea...........",
+                "............eeeccccccccccccccccccceee...........",
+                "...........eeeacccccccccccccccccccaeee..........",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........bbeeeaaccaaaaaaaaaaaaaaaccaaeeebb.......",
+                "........beeebaaccaaaaaaaaaaaaaaaccaabeeeb.......",
+                "........beeebaaccaahghahghahghaaccaabeeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaahhhahhhahhhaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaaaaaaccaabbeeb.......",
+                "........eeebbaaccaaaaaaaiaaaaaaaccaabbeee.......",
+                "........beebbaaccaaaaaaaaiaaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaiaaaaaccaabbeeb.......",
+                "........beebbaaccaaaaaaaaaaiaaaaccaabbeeb.......",
+                "........beeebaacccccccccccccicccccaabeeeb.......",
+                "........beeebaaccciiiiiiiiiiiiicccaabeeeb.......",
+                "..........eeeaaccciiiiiiiiiiiiicccaaeee.........",
+                "..........eeeaaccciiiiiiiiiiiiiiccaaeee.........",
+                "...........eeeaaaaaaaaaaaaaaaaaaiaaeee..........",
+                "............eeeaabbbbbbbbbbbbbbbaieee...........",
+                "............aeeeabbhhbhhbhhbhhbbaeeea...........",
+                "..............eeeebhhbhhbhhbhhbeeeei............",
+                "...............eeeeebbbbbbbbbeeeee..i...........",
+                "...............i.eeeeeeeeeeeeeee.ai..i..........",
+                "..............i....eeeeeeeeeee....i...i.........",
+                "..............i.......i.e.i.......i....i........",
+                "..............i.......ai..i.......ai....i.......",
+                "..............i.......ai..i.......ai.....i......",
+                ".............ai........aiai........ai.....i.....",
+                ".............ai........aiai........ai......i....",
+                ".............i.........aii.........ai.......i...",
+                ".............i.........a.i.........a.i.......i..",
+                "............ai..........ai..........ai..........",
+                "............a...........a...........a...........",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        },
+        {
+            {
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "............aaaaaacccccccccccccaaaaaa...........",
+                "............akaaaackccccckccccckaaaaak..........",
+                "....aaaaaaaaakaaaaakagagakagaaakaaaaakaaaaaaa...",
+                "....aaaaaaaaakaaaaakaaaaakaaaaakaaaaakaaaaaaa...",
+                "....aaccccccckabbbbkaaaaakaaabbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbaaaakaaaaakaaaaakaabbbkbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaaaaaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "............aaaaaacccccccccccccaaaaaa...........",
+                "............akaaaackccccckccccckaaaaak..........",
+                "....aaaaaaaaakaaaaakagagakagaaakaaaaakaaaaaaa...",
+                "....aaaaaaaaakaaaaakaaaaakaaaaakaaaaakaaaaaaa...",
+                "....aaccccccckabbbbkaaaaakaaabbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbaaaakaaaaakaaaaakaabbbkbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaaaaaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "............aaaaaacccccccccccccaaaaaa...........",
+                "............akaaaackccccckccccckaaaaak..........",
+                "....aaaaaaaaakaaaaakagagakagaaakaaaaakaaaaaaa...",
+                "....aaaaaaaaakaaaaakaaaaakaaaaakaaaaakaaaaaaa...",
+                "....aaccccccckabbbbkaaaaakaaabbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbaaaakaaaaakaaaaakaabbbkbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaaaaaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "...............aaajjjjjccccjjjjjaa..............",
+                "............aaaaaacccccccccccccaaaaaa...........",
+                "............akaaaackccccckccccckaaaaak..........",
+                "....aaaaaaaaakaaaaakagagakagaaakaaaaakaaaaaaa...",
+                "....aaaaaaaaakaaaaakaaaaakaaaaakaaaaakaaaaaaa...",
+                "....aaccccccckabbbbkaaaaakaaabbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajffkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaajjjkjaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckaaaaakaaacckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbckccccckccccckbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "....aaccccccckabbbbkbbbbbkbbbbbkbbaackcccccaa...",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbbbbbkbbbbbkbbbbbkbbbbbkbbbbbbbb..",
+                "...bbbbbbbbbbkbaaaakaaaaakaaaaakaabbbkbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaaaaaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaaaaaaaaa.aaaaaaaaabbbbbbbbbbbb..",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "...............aaaaaaaaa.aaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccceccccccaaa..............",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aeeeeeeeeeeeeeeeeea..............",
+                "..............eeeeeeehhccccheeeeeee.............",
+                ".............eeeeehhhhhcccchhhheeeee............",
+                "............eeeeaacccccccccccccaaeeee...........",
+                "...........eeeeaaackccccckccccckaaeeee..........",
+                "....aaaaaaeeekaaaaakagagakagaaakaaaaeeeaaaaaa...",
+                "....aaaaaeeeekaaaaakaaaaakaaaaakaaaaeeeeaaaaa...",
+                "....aaccceeeckabbbbkaaaaakaaabbkbbaaceeecccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaeeecccckabbbckaahhhhhaacckbbaackcceeeaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aaccceeeckabbbbkbbbbbkbbbbbkbbaaceeecccaa...",
+                "...bbbbbbeeeekbbbbbkbbbbbkbbbbbkbbbbeeeebbbbbb..",
+                "...bbbbbbbeeekbbbbbkbbbbbkbbbbbkbbbbeeebbbbbbb..",
+                "...bbbbbbbbeeeeaaaakaaaaakaaaaakaaeeeebbbbbbbb..",
+                "...bbbbbbbbbeeeeaaaaaaaaaaaaaaaaaeeeebbbbbbbbb..",
+                "...bbbbbbbbbbeeeeeaaaaaa.aaaaaaeeeeebbbbbbbbbb..",
+                "...bbbbbbbbbbbeeeeeeeaaa.aaaeeeeeeebbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaeeeeeeeeeeeeeeeeeabbbbbbbbbbbb..",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aaaaaaaaaeaaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccceccccccaaa..............",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aeeeeeeeeeeeeeeeeea..............",
+                "..............eeeeeeehhccccheeeeeee.............",
+                ".............eeeeehhhhhcccchhhheeeee............",
+                "............eeeeaacccccccccccccaaeeee...........",
+                "...........eeeeaaackccccckccccckaaeeee..........",
+                "....aaaaaaeeekaaaaakagagakagaaakaaaaeeeaaaaaa...",
+                "....aaaaaeeeekaaaaakaaaaakaaaaakaaaaeeeeaaaaa...",
+                "....aaccceeeckabbbbkaaaaakaaabbkbbaaceeecccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaeeecccckabbbckaahhhhhaacckbbaackcceeeaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aaccceeeckabbbbkbbbbbkbbbbbkbbaaceeecccaa...",
+                "...bbbbbbeeeekbbbbbkbbbbbkbbbbbkbbbbeeeebbbbbb..",
+                "...bbbbbbbeeekbbbbbkbbbbbkbbbbbkbbbbeeebbbbbbb..",
+                "...bbbbbbbbeeeeaaaakaaaaakaaaaakaaeeeebbbbbbbb..",
+                "...bbbbbbbbbeeeeaaaaaaaaaaaaaaaaaeeeebbbbbbbbb..",
+                "...bbbbbbbbbbeeeeeaaaaaa.aaaaaaeeeeebbbbbbbbbb..",
+                "...bbbbbbbbbbbeeeeeeeaaa.aaaeeeeeeebbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaeeeeeeeeeeeeeeeeeabbbbbbbbbbbb..",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aaaaaaaaaeaaaaaaaaa..............",
+                "................................................",
+                "................................................"
+            },
+            {
+                "................................................",
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccceccccccaaa..............",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aeeeeeeeeeeeeeeeeea..............",
+                "..............eeeeeeehhccccheeeeeee.............",
+                ".............eeeeehhhhhcccchhhheeeee............",
+                "............eeeeaacccccccccccccaaeeee...........",
+                "...........eeeeaaackccccckccccckaaeeee..........",
+                "....aaaaaaeeekaaaaakagagakagaaakaaaaeeeaaaaaa...",
+                "....aaaaaeeeekaaaaakaaaaakaaaaakaaaaeeeeaaaaa...",
+                "....aaccceeeckabbbbkaaaaakaaabbkbbaaceeecccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaeeecccckabbbckaahhhhhaacckbbaackcceeeaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aaccceeeckabbbbkbbbbbkbbbbbkbbaaceeecccaa...",
+                "...bbbbbbeeeekbbbbbkbbbbbkbbbbbkbbbbeeeebbbbbb..",
+                "...bbbbbbbeeekbbbbbkbbbbbkbbbbbkbbbbeeebbbbbbb..",
+                "...bbbbbbbbeeeeaaaakaaaaakaaaaakaaeeeebbbbbbbb..",
+                "...bbbbbbbbbeeeeaaaaaaaaaaaaaaaaaeeeebbbbbbbbb..",
+                "...bbbbbbbbbbeeeeeaaaaaa.aaaaaaeeeeebbbbbbbbbb..",
+                "...bbbbbbbbbbbeeeeeeeaaa.aaaeeeeeeebbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaeeeeeeeeeeeeeeeeeabbbbbbbbbbbb..",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aaaaaaaaaeaaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................"
+            },
+            {
+                ".......d.................................d......",
+                "........d...............................d.......",
+                ".........dd...........................dd........",
+                "...........d.........................d..........",
+                "............d.......................d...........",
+                ".............dd...................dd............",
+                "...............daaaaaaaaaaaaaaaaad..............",
+                "...............adaaaaaaaaaaaaaaada..............",
+                "...............aaacccccccccccccaaa..............",
+                "...............aaacccccceccccccaaa..............",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aeeeeeeeeeeeeeeeeea..............",
+                "..............eeeeeeehhccccheeeeeee.............",
+                ".............eeeeehhhhhcccchhhheeeee............",
+                "............eeeeaacccccccccccccaaeeee...........",
+                "...........eeeeaaackccccckccccckaaeeee..........",
+                "....aaaaaaeeekaaaaakagagakagaaakaaaaeeeaaaaaa...",
+                "....aaaaaeeeekaaaaakaaaaakaaaaakaaaaeeeeaaaaa...",
+                "....aaccceeeckabbbbkaaaaakaaabbkbbaaceeecccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaeeecccckabbbckaahhhhhaacckbbaackcceeeaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceecccckabbbckaahhhhhaacckbbaackcceecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckaaaaakaaacckbbaackceeecaa...",
+                "....aaceeeccckabbbckccccckccccckbbaackceeecaa...",
+                "....aacceeecckabbbckccccckccccckbbaackeeeccaa...",
+                "....aacceeecckabbbbkbbbbbkbbbbbkbbaackeeeccaa...",
+                "....aaccceeeckabbbbkbbbbbkbbbbbkbbaaceeecccaa...",
+                "...bbbbbbeeeekbbbbbkbbbbbkbbbbbkbbbbeeeebbbbbb..",
+                "...bbbbbbbeeekbbbbbkbbbbbkbbbbbkbbbbeeebbbbbbb..",
+                "...bbbbbbbbeeeeaaaakaaaaakaaaaakaaeeeebbbbbbbb..",
+                "...bbbbbbbbbeeeeaaaaaaaaaaaaaaaaaeeeebbbbbbbbb..",
+                "...bbbbbbbbbbeeeeeaaaaaa.aaaaaaeeeeebbbbbbbbbb..",
+                "...bbbbbbbbbbbeeeeeeeaaa.aaaeeeeeeebbbbbbbbbbb..",
+                "...bbbbbbbbbbbbaeeeeeeeeeeeeeeeeeabbbbbbbbbbbb..",
+                "...............aaaeeeeeeeeeeeeeaaa..............",
+                "...............aaaaaaaaaeaaaaaaaaa..............",
+                "................................................",
+                "................................................",
+                "................................................",
+                "................................................"
+            }
+        }
+    };
+
+    private static final int[][] MONSTER_PALETTES = {
+        {0xff090d0b, 0xff101513, 0xff242b26, 0xff4b5144, 0xffd2ad55, 0xffffb59b, 0xffd6c8a8, 0xffff3c32, 0xff6ad2ff, 0xffffd36a, 0xff566052},
+        {0xff090b0a, 0xff171b18, 0xff8d8975, 0xffd0c7a2, 0xffc1b99b, 0xffff4034, 0xffddd0a9, 0xff6e3b34, 0xff6ad2ff, 0xffffd36a, 0xff777968},
+        {0xff080c0b, 0xff101716, 0xff202a26, 0xff343d35, 0xff9a7ad2, 0xffff6a4a, 0xffc4b99a, 0xff5b2824, 0xff6ad2ff, 0xffffd36a, 0xff8a332b},
+        {0xff120c0a, 0xff1a1210, 0xff2e211b, 0xff4a3a30, 0xff8c3328, 0xffff4034, 0xffddd0a9, 0xff6e2a24, 0xff6ad2ff, 0xffffd36a, 0xff4a3a30},
+        {0xff0d141c, 0xff141d28, 0xff1a2430, 0xff232f3d, 0xff6ad2ff, 0xff9fe8ff, 0xffd8f4ff, 0xff5b2824, 0xff6ad2ff, 0xffffd36a, 0xff141d28},
+        {0xff101a12, 0xff26382b, 0xff4f7848, 0xff8ad26a, 0xffb4e88a, 0xffd8f4b0, 0xffd8d0b8, 0xff6e3b34, 0xff6ad2ff, 0xffffd36a, 0xff385444},
+        {0xff0b151d, 0xff101a22, 0xff263d4c, 0xff405a70, 0xff6ad2e0, 0xffd8f4ff, 0xffffffff, 0xffff7a3c, 0xff6ad2e0, 0xffffd36a, 0xff1b2a34},
+        {0xff160e0c, 0xff241816, 0xff3b2520, 0xff684238, 0xffff7a3c, 0xffffd36a, 0xffd8d0b8, 0xffff3c32, 0xff6ad2ff, 0xffffd36a, 0xff6a5a48}
+    };
+
+    private static final String[][][] PLAYER_SPRITES = {
+        {
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aaccaccacccaa.............",
+                ".............aaacaeeeeaecaaa............",
+                ".............aadaeeeeeeaddaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabdafadddafadbaa...........",
+                "...........aaabdaaadddaaadbaa...........",
+                "...........adabdaaadddaaadbad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daabcdddafaafdddcba.d.........",
+                ".........adaabccccaaaaaccccba.diiiiiff..",
+                ".........d.aabcccccccccccccba..iiiiiff..",
+                "........ad.aabbbbbbjjjbbbbbba..iiiiiff..",
+                "........d..aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aaccaccacccaa.............",
+                ".............aaacaeeeeaecaaa............",
+                ".............aadaeeeeeeaddaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabdafadddafadbaa...........",
+                "...........aaabdaaadddaaadbaa...........",
+                "...........adabdaaadddaaadbad...........",
+                "...........daabdddddddddddbaad..........",
+                "..........daacbdddddddddddbcaad.........",
+                ".........d.aaabdddddddddddbaa..d........",
+                ".........d.aabcdddafaafdddcba..d........",
+                "........d..aabccccaaaaaccccba...diiiiiff",
+                ".......d...aabcccccccccccccba....iiiiiff",
+                "......d....aabbbbbbjjjbbbbbba....iiiiiff",
+                ".....a.....aabbbbbbjjjbbbbbba......a....",
+                "...........aabadddddddddddaba...........",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "..............a..aaaaaaa..a.............",
+                "..............a.....a.....a.............",
+                ".............a.............a............",
+                ".........abbbbba.........abbbbba........",
+                ".........abbbbba.........abbbbba........",
+                ".........aaaaaaa.........aaaaaaa........",
+                ".........aaaaaaa.........aaaaaaa........"
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aaccaccacccaa.............",
+                ".............aaacaeeeeaecaaa............",
+                ".............aadaeeeeeeaddaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabdafadddafadbaa...........",
+                "...........aaabdaaadddaaadbaa...........",
+                "...........adabdaaadddaaadbad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daabcdddafaafdddcba.d.........",
+                ".........adaabccccaaaaaccccba.diiiiiff..",
+                ".........d.aabcccccccccccccba..iiiiiff..",
+                "........ad.aabbbbbbjjjbbbbbba..iiiiiff..",
+                "........d..aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aaccaccacccaa.............",
+                ".............aaacaeeeeaecaaa............",
+                ".............aadaeeeeeeaddaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabdafadddafadbaa...........",
+                "...........aaabdaaadddaaadbaa...........",
+                "...........adabdaaadddaaadbad...........",
+                "...........adabdddddddddddbad...........",
+                "...........adcbdddddddddddbcda..........",
+                "...........daabdddddddddddbaad..........",
+                "...........dabcdddafaafdddcbad..........",
+                "...........dabccccaaaaaccccbaiiiiiff....",
+                "..........adabcccccccccccccbaiiiiiff....",
+                "..........daabbbbbbjjjbbbbbbaiiiiiff....",
+                "..........daabbbbbbjjjbbbbbba.d.........",
+                ".........adaabadddddddddddaba.da........",
+                ".........a.aaaadddddddddddaaa..a........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "................aaaaaaaaa...............",
+                "................a...a...a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                ".............abbbbba.abbbbba............",
+                ".............abbbbba.abbbbba............",
+                ".............aaaaaaa.aaaaaaa............",
+                ".............aaaaaaa.aaaaaaa............"
+            }
+        },
+        {
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaaa...........",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaddeeeeeeedaaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aaafaaddddddddbaa...........",
+                "...........aaaaaaaddddddddbaa...........",
+                "...........adaaaaaddddddddbad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daaafaaaddddddddcba.d.........",
+                ".........adaaaaaaacccccccccba.da........",
+                "...ffiiiii.aabcccccccccccccba..d........",
+                "...ffiiiii.aabbbbbbjjjbbbbbba..da.......",
+                "...ffiiiii.aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaaa...........",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaddeeeeeeedaaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aaafaaddddddddbaa...........",
+                "...........aaaaaaaddddddddbaa...........",
+                "...........adaaaaaddddddddbad...........",
+                "...........daabdddddddddddbaad..........",
+                "..........daacbdddddddddddbcaad.........",
+                ".........d.aaabdddddddddddbaa..d........",
+                ".........d.aaafaaaddddddddcba..d........",
+                "........d..aaaaaaacccccccccba...d.......",
+                ".ffiiiii...aabcccccccccccccba....d......",
+                ".ffiiiii...aabbbbbbjjjbbbbbba.....d.....",
+                ".ffiiiii...aabbbbbbjjjbbbbbba......a....",
+                "...........aabadddddddddddaba...........",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "..............a..aaaaaaa..a.............",
+                "..............a.....a.....a.............",
+                ".............a.............a............",
+                ".........abbbbba.........abbbbba........",
+                ".........abbbbba.........abbbbba........",
+                ".........aaaaaaa.........aaaaaaa........",
+                ".........aaaaaaa.........aaaaaaa........"
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaaa...........",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaddeeeeeeedaaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aaafaaddddddddbaa...........",
+                "...........aaaaaaaddddddddbaa...........",
+                "...........adaaaaaddddddddbad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daaafaaaddddddddcba.d.........",
+                ".........adaaaaaaacccccccccba.da........",
+                "...ffiiiii.aabcccccccccccccba..d........",
+                "...ffiiiii.aabbbbbbjjjbbbbbba..da.......",
+                "...ffiiiii.aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaaa...........",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaddeeeeeeedaaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aaafaaddddddddbaa...........",
+                "...........aaaaaaaddddddddbaa...........",
+                "...........adaaaaaddddddddbad...........",
+                "...........adabdddddddddddbad...........",
+                "...........adcbdddddddddddbcda..........",
+                "...........daabdddddddddddbaad..........",
+                "...........daafaaaddddddddcbad..........",
+                "...........daaaaaacccccccccbad..........",
+                ".....ffiiiiiabcccccccccccccbada.........",
+                ".....ffiiiiiabbbbbbjjjbbbbbba.d.........",
+                ".....ffiiiiiabbbbbbjjjbbbbbba.d.........",
+                ".........adaabadddddddddddaba.da........",
+                ".........a.aaaadddddddddddaaa..a........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "................aaaaaaaaa...............",
+                "................a...a...a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                ".............abbbbba.abbbbba............",
+                ".............abbbbba.abbbbba............",
+                ".............aaaaaaa.aaaaaaa............",
+                ".............aaaaaaa.aaaaaaa............"
+            }
+        },
+        {
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                "............aaaaceeeeeeecaaa............",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaadeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabddddddddaafaaa...........",
+                "...........aaabddddddddaaaaaa...........",
+                "...........adabddddddddaaaaad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daabcddddddddaafaaa.d.........",
+                ".........adaabcccccccccaaaaaa.diiiiiff..",
+                ".........d.aabcccccccccccccba..iiiiiff..",
+                "........ad.aabbbbbbjjjbbbbbba..iiiiiff..",
+                "........d..aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                "............aaaaceeeeeeecaaa............",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaadeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabddddddddaafaaa...........",
+                "...........aaabddddddddaaaaaa...........",
+                "...........adabddddddddaaaaad...........",
+                "...........daabdddddddddddbaad..........",
+                "..........daacbdddddddddddbcaad.........",
+                ".........d.aaabdddddddddddbaa..d........",
+                ".........d.aabcddddddddaafaaa..d........",
+                "........d..aabcccccccccaaaaaa...diiiiiff",
+                ".......d...aabcccccccccccccba....iiiiiff",
+                "......d....aabbbbbbjjjbbbbbba....iiiiiff",
+                ".....a.....aabbbbbbjjjbbbbbba......a....",
+                "...........aabadddddddddddaba...........",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "..............a..aaaaaaa..a.............",
+                "..............a.....a.....a.............",
+                ".............a.............a............",
+                ".........abbbbba.........abbbbba........",
+                ".........abbbbba.........abbbbba........",
+                ".........aaaaaaa.........aaaaaaa........",
+                ".........aaaaaaa.........aaaaaaa........"
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                "............aaaaceeeeeeecaaa............",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaadeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabddddddddaafaaa...........",
+                "...........aaabddddddddaaaaaa...........",
+                "...........adabddddddddaaaaad...........",
+                "...........adabdddddddddddbada..........",
+                "...........dacbdddddddddddbcad..........",
+                "..........adaabdddddddddddbaada.........",
+                "..........daabcddddddddaafaaa.d.........",
+                ".........adaabcccccccccaaaaaa.diiiiiff..",
+                ".........d.aabcccccccccccccba..iiiiiff..",
+                "........ad.aabbbbbbjjjbbbbbba..iiiiiff..",
+                "........d..aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                "............aaaaceeeeeeecaaa............",
+                ".............aaddeeeeeeeddaa............",
+                ".............aaadeeeeeeeddaa............",
+                "............aabddeeeeeeeddbaa...........",
+                "............aabddddddddaafaaa...........",
+                "...........aaabddddddddaaaaaa...........",
+                "...........adabddddddddaaaaad...........",
+                "...........adabdddddddddddbad...........",
+                "...........adcbdddddddddddbcda..........",
+                "...........daabdddddddddddbaad..........",
+                "...........dabcddddddddaafaaad..........",
+                "...........dabcccccccccaaaaaaiiiiiff....",
+                "..........adabcccccccccccccbaiiiiiff....",
+                "..........daabbbbbbjjjbbbbbbaiiiiiff....",
+                "..........daabbbbbbjjjbbbbbba.d.........",
+                ".........adaabadddddddddddaba.da........",
+                ".........a.aaaadddddddddddaaa..a........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "................aaaaaaaaa...............",
+                "................a...a...a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                ".............abbbbba.abbbbba............",
+                ".............abbbbba.abbbbba............",
+                ".............aaaaaaa.aaaaaaa............",
+                ".............aaaaaaa.aaaaaaa............"
+            }
+        },
+        {
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaa............",
+                ".............aaaaaaaaaaaaaaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbaa...........",
+                "...........aaabbbkkkkkkkbbbaa...........",
+                "...........adabbbkkkkkkkbbbad...........",
+                "...........adabbbkkkkkkkbbbada..........",
+                "...........dacbbbkkkkkkkbbbcad..........",
+                "..........adaabbbbbbbbbbbbbaada.........",
+                "..........daabcbbbbbbbbbbbcba.d.........",
+                ".........adaabcccccccccccccba.da........",
+                "...ffiiiii.aabcccccccccccccba..d........",
+                "...ffiiiii.aabbbbbbjjjbbbbbba..da.......",
+                "...ffiiiii.aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaa............",
+                ".............aaaaaaaaaaaaaaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbaa...........",
+                "...........aaabbbkkkkkkkbbbaa...........",
+                "...........adabbbkkkkkkkbbbad...........",
+                "...........daabbbkkkkkkkbbbaad..........",
+                "..........daacbbbkkkkkkkbbbcaad.........",
+                ".........d.aaabbbbbbbbbbbbbaa..d........",
+                ".........d.aabcbbbbbbbbbbbcba..d........",
+                "........d..aabcccccccccccccba...d.......",
+                ".ffiiiii...aabcccccccccccccba....d......",
+                ".ffiiiii...aabbbbbbjjjbbbbbba.....d.....",
+                ".ffiiiii...aabbbbbbjjjbbbbbba......a....",
+                "...........aabadddddddddddaba...........",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "..............a..aaaaaaa..a.............",
+                "..............a.....a.....a.............",
+                ".............a.............a............",
+                ".........abbbbba.........abbbbba........",
+                ".........abbbbba.........abbbbba........",
+                ".........aaaaaaa.........aaaaaaa........",
+                ".........aaaaaaa.........aaaaaaa........"
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaa............",
+                ".............aaaaaaaaaaaaaaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbaa...........",
+                "...........aaabbbkkkkkkkbbbaa...........",
+                "...........adabbbkkkkkkkbbbad...........",
+                "...........adabbbkkkkkkkbbbada..........",
+                "...........dacbbbkkkkkkkbbbcad..........",
+                "..........adaabbbbbbbbbbbbbaada.........",
+                "..........daabcbbbbbbbbbbbcba.d.........",
+                ".........adaabcccccccccccccba.da........",
+                "...ffiiiii.aabcccccccccccccba..d........",
+                "...ffiiiii.aabbbbbbjjjbbbbbba..da.......",
+                "...ffiiiii.aabbbbbbjjjbbbbbba...d.......",
+                ".......a...aabadddddddddddaba....a......",
+                "...........aaaadddddddddddaaa...........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "...............a.aaaaaaa.a..............",
+                "...............a....a....a..............",
+                "...............a.........a..............",
+                "...............a.........a..............",
+                "...........abbbbba.....abbbbba..........",
+                "...........abbbbba.....abbbbba..........",
+                "...........aaaaaaa.....aaaaaaa..........",
+                "...........aaaaaaa.....aaaaaaa.........."
+            },
+            {
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "........................................",
+                "....................a...................",
+                ".................aaaaaaa................",
+                "................aaaacaaaa...............",
+                "...............aaacccccaaa..............",
+                "..............aacccccccccaa.............",
+                ".............aaaceeeeeeecaaa............",
+                ".............aaaaaaaaaaaaaaa............",
+                ".............aaddeeeeeeeddaa............",
+                "............aabbbbbbbbbbbbbaa...........",
+                "............aabbbbbbbbbbbbbaa...........",
+                "...........aaabbbkkkkkkkbbbaa...........",
+                "...........adabbbkkkkkkkbbbad...........",
+                "...........adabbbkkkkkkkbbbad...........",
+                "...........adcbbbkkkkkkkbbbcda..........",
+                "...........daabbbbbbbbbbbbbaad..........",
+                "...........dabcbbbbbbbbbbbcbad..........",
+                "...........dabcccccccccccccbad..........",
+                ".....ffiiiiiabcccccccccccccbada.........",
+                ".....ffiiiiiabbbbbbjjjbbbbbba.d.........",
+                ".....ffiiiiiabbbbbbjjjbbbbbba.d.........",
+                ".........adaabadddddddddddaba.da........",
+                ".........a.aaaadddddddddddaaa..a........",
+                "...........aaiadddjdddjdddaia...........",
+                "...........aaaaaaacccccaaaaaa...........",
+                "...........aaaaaaaaacaaaaaaaa...........",
+                "................aaaaaaaaa...............",
+                "................a...a...a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                "................a.......a...............",
+                ".............abbbbba.abbbbba............",
+                ".............abbbbba.abbbbba............",
+                ".............aaaaaaa.aaaaaaa............",
+                ".............aaaaaaa.aaaaaaa............"
+            }
+        }
+    };
+
+    private static final int[] PLAYER_PALETTE = {0xff171b18, 0xff6a4a2a, 0xffb87a18, 0xffE8ad25, 0xffffcf35, 0xfffff2a1, 0xff59645a, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a};
+
+    private static final String[][] BIOME_FLOOR_ART = {
+        {
+            "....c...........................",
+            "..................b....b........",
+            "................a.............c.",
+            "................................",
+            ".......................b......a.",
+            "....a..................ba.......",
+            ".............b................a.",
+            "...cc..........................a",
+            "........dd.dd...................",
+            ".....b........a.................",
+            "...................a..a.........",
+            "......c.....c...........b....c..",
+            ".......a........................",
+            ".........b............a........a",
+            ".....b.....b.............bb..a.b",
+            ".aa........bb...................",
+            "...aa..........a................",
+            "..c..aa...a.......a.............",
+            ".b.....a.dd..b.....a............",
+            "......aaaa....b.....a..........."
+        },
+        {
+            "..c....c....ca...c....c....c....",
+            "..c....c....c....c..a.c....c....",
+            "b.c....c....c....c....c....c....",
+            "a.c...ac....c....c....c..b.c....",
+            "..c....c....c....c....c....c.a..",
+            "..c....c....c....c.a..c....caa..",
+            "..cb...ca...c.........c....c.aa.",
+            "..c....c....c.........c....cbaa.",
+            "..cb..ac....c....g.........c..aa",
+            "..c....c....c..............g...a",
+            "..ca...c....c.b...b......g.g...a",
+            "..c....c...................c.b.a",
+            "..c....ca...........b......c....",
+            ".........a......................",
+            "............................a...",
+            ".b......................a...a...",
+            "................................",
+            "............b............aa.....",
+            "...........a...............aa...",
+            ".....ba..............g.......aa."
+        },
+        {
+            "................................",
+            "......aa.......................a",
+            ".......aa........dd...........b.",
+            ".b..........b.....dd....a.....b.",
+            "................................",
+            "................................",
+            "...........ha...........b.......",
+            "............a...................",
+            "a....a....hb.....b....a.........",
+            ".....a..........................",
+            ".dd...a.............a...........",
+            "..a.a.a.......dd................",
+            "..b....a....dd..b............dd.",
+            "...a.........ha.................",
+            "......a......a.dd.....a.........",
+            "b.......b..............dd.dd....",
+            "aa.........b.....a........b.....",
+            "..aa.............dd.............",
+            "..........................b.....",
+            "..aaaaa.....h...............b..."
+        },
+        {
+            "........c.ae.ac......cc...a.....",
+            ".........c..aac....be.cc.....b..",
+            "..........c....ca....bcc..a.....",
+            "...........cc..c.aa....cc.......",
+            ".............c..c..aa...c.......",
+            "..b....e......c.c...aa...c......",
+            "...............c.c..b.a.bcc.....",
+            "..a..............ca.....a.c.....",
+            "..................c......a.c..a.",
+            "..b...............c.......acc...",
+            "..............a...c........ac...",
+            "...........e.......c........ec..",
+            "...a..a.........b..c.........c..",
+            "...................ec........ec.",
+            "...a...........a.e..c.........c.",
+            "...a....e...e..b.....c..b.....ac",
+            "...e.................c.....b..aa",
+            "......................c.......aa",
+            "......a...............ca.......a",
+            "..................e............a"
+        },
+        {
+            "...............b........a.....aa",
+            "..a....b.....e................a.",
+            ".............aa........ab.b....a",
+            ".............e.aa....e..........",
+            ".e......b........aa.............",
+            "...ba...e..........a.......b.bh.",
+            "............................hh..",
+            "...........................h..hh",
+            "....a...............hhhhhhhhhhhb",
+            "................a......hh.hh....",
+            "....aa..b.......e.....hhhh......",
+            "......aa.........aaahhh.......b.",
+            "......a.aa.........hhaa.........",
+            "..e..............hh.....b.......",
+            "..............hhh...............",
+            "............hhh.................",
+            "..........hh..........ae........",
+            "........hh.....e...hhhhh........",
+            "..b................a....hhhhh...",
+            "......................b........."
+        },
+        {
+            "...............................a",
+            "...b...b.....addb.......b.....b.",
+            "................................",
+            "...........a........b...........",
+            "a....b.a....a.....a.............",
+            ".............a..a...............",
+            ".b........aaa.a..b.a............",
+            "........b....aaa................",
+            "..dd.........bb...........a.....",
+            "................................",
+            "..................a..b.......dd.",
+            "........dd..........a.ddb.......",
+            "...........b............dd......",
+            ".....b....................dd...b",
+            ".........a......................",
+            "..........aaaa..................",
+            "..a...........aaa.........dd....",
+            "...a.....b..............a.......",
+            "...a..............b.............",
+            "....a.......a..................."
+        },
+        {
+            ".b...................a.........a",
+            ".........e...aaaa.e.............",
+            ".............b...aaa............",
+            "..af..f..f..faaf..f..f..f..f..f.",
+            "................................",
+            "................................",
+            "..............b....a............",
+            "f..f..f..f..f.bf..f.af..f..fb.fa",
+            "........a...........ba.........a",
+            "......................a......bba",
+            "...............b...............a",
+            "....fb.f..f..fe.faaf..f.bf..f..f",
+            "a...................aaa..a...e..",
+            "................................",
+            "...a.........b..................",
+            ".f.af..f..f..f..f..f..f..f..f..e",
+            "................................",
+            "..........b.a...................",
+            "...............................a",
+            ".....f..f..f..f..f..f..f..f..f.."
+        },
+        {
+            "...b........bbbbb.b.....bbbbbbbb",
+            "...b.bbbbbbbbbbbbbbbbbbb........",
+            ".bbbbbbbbb....b....b............",
+            "...b...........b.abab...........",
+            "...b....a.......b...bb....b.....",
+            "a.b..a....e......be...b.........",
+            ".ab...ae...b......b...b.........",
+            ".ab....aa..........b...b......b.",
+            "..be................b...b......b",
+            "..b.......be.........b..b.......",
+            "..b...................b..b...b..",
+            "..bb...............b...b..bb....",
+            "..b.....................b.b.....",
+            ".b....b............a.......b....",
+            ".b......b.....b.e...aa......b...",
+            ".b.....ae.............aae....bb.",
+            ".b...a..e...............a.ee.b..",
+            ".b.a.....b....................b.",
+            "..........b.....b..........b....",
+            ".....aaa........................"
+        },
+        {
+            ".........a....b.................",
+            "...................b.........b..",
+            ".ge...ge...ge...ge...ge...ge...e",
+            "........b.....................a.",
+            ".......a......a..a........ba....",
+            "....a....aa.....................",
+            ".ge..age..age...ge...ge...ge...e",
+            ".....a......a............aaaa...",
+            "......a......aa..............aaa",
+            ".a.....a.......a............a.ba",
+            ".ge...ge..bge...ge..age...ge...e",
+            "...............................a",
+            "..........b...............b.....",
+            "......e.........................",
+            ".ge...gee.ege...ge..bge...ge...e",
+            "................................",
+            ".a..b...........................",
+            "..........a...e........e........",
+            ".ge...gea..gea..gea..ge...ge...e",
+            "............b...........a......."
+        },
+        {
+            "a..b......b..........a..e.......",
+            "..hba............aaa............",
+            ".ehhhhh............eaaa.h.......",
+            "...h...hhhhhhhhhhhh....h........",
+            "..a.h...h.eb......ehhhhhhh......",
+            ".h...h.h.............ahaa.....b.",
+            "..h..h.h...a.....b....h..aaa....",
+            ".h.h..h.....a.....abbha.e.......",
+            ".h..hh.h.....a......h...........",
+            ".h...h.h.....ba.....h...........",
+            ".h..h.hhh..........h..........e.",
+            "..hh.h..h.a........h............",
+            ".ehhh....h........h.............",
+            "e.h......eh......h..............",
+            ".h........hh.....h.....b.a.e....",
+            "h..........hhb..h.e.............",
+            "................h......b.a......",
+            "............a..h..aa............",
+            "....................aa.....b.b..",
+            "......................aaa..b...."
+        },
+        {
+            ".....a.........a.....b..........",
+            "..........a.........b...........",
+            "..............................ab",
+            "...............b............b.b.",
+            ".......b...b....a...........b...",
+            "...........................b...b",
+            "................................",
+            ".......................b........",
+            "....a....eaa.................b..",
+            "............aaa..a.b............",
+            ".a..............................",
+            "....b.b...............a......a..",
+            "............a..........e.....a..",
+            ".............a.............a..a.",
+            ".b............b....a..........aa",
+            "......................e........a",
+            ".....................b.....a...a",
+            "....................a.......a..a",
+            "............a................a..",
+            "...................b...e......a."
+        }
+    };
+
+    private static final String[][] BIOME_WALL_ART = {
+        {
+            ".......a.....bg.....g...........",
+            "..............g..b..g.dd........",
+            "..............g.....g...........",
+            "....dd........g.a...g.a..dd.....",
+            ".............cg..a..g..........b",
+            "............c.g.ddaag......c....",
+            ".......b......g.d...g...........",
+            "..............g.....ga...a..b...",
+            "...b..........g.....g...........",
+            "..b........b....................",
+            "..................dd............",
+            "........a....c....d.............",
+            ".......a.a......................",
+            "..........a.......ab............",
+            "...........a....................",
+            "..........c.a...c....dd.........",
+            "..............aa.....d.bb.......",
+            "................aa..............",
+            "....b.............a.............",
+            "................................"
+        },
+        {
+            "..g....c....c..g.c....c...bc....",
+            "..gdd..c....c..g.c....cb.a.c....",
+            "..gd...c..a.c..g.c....c....c..b.",
+            "..g....c....c..g.c....c....c....",
+            "..g.a..c..a.c..g.c....c....c....",
+            ".ag....c....c..g.c..a.c....c...b",
+            "..g....g....c..g.c..b.c....c....",
+            "..gg...c....c..g......c.........",
+            "ddg.........c..g......c.........",
+            "d...........c.........c.........",
+            "................g.....c....b....",
+            "......................c..a......",
+            "................................",
+            ".........................a......",
+            "................................",
+            "........a.dd.............b......",
+            ".........ad.....................",
+            ".......b..aa......a....g........",
+            ".........gaaa...................",
+            "............aaaaaa.......b......"
+        },
+        {
+            ".........gg......a.....dd.......",
+            ".........gg............dd.....a.",
+            "........agg.....................",
+            ".....h...gg.....................",
+            ".........gga..a.dd.....dd.......",
+            "dd...dd..gg.aab........d........",
+            ".....d...gg..a..b......b....h...",
+            "....b.a..gg........a............",
+            ".........gg...........dd........",
+            ".......b..............a.....dd.a",
+            "...............a.......aa...dd.a",
+            ".........................aa....a",
+            "............h..........a...a...a",
+            "..b..................a.........a",
+            ".............h..................",
+            "................................",
+            "................................",
+            ".....dd...dd........b....a......",
+            "dd.................dd...........",
+            ".............a.................."
+        },
+        {
+            "...............c.....c....ccg.g.",
+            "e.......a.....c...e.c....c.cg.g.",
+            ".............c.....c....c.c.g.g.",
+            "a............dd...c....c..c.g.g.",
+            "........e.eacd...ca...c..c..g.g.",
+            ".........b.c.a..c....cdd.c..g.g.",
+            "..........c....cb...ced.c...g.g.",
+            "..a...be......c....c....c...g.g.",
+            ".............c....c....c....g.g.",
+            ".....e......c..........c.....a.b",
+            "............c.........c.........",
+            "....e......c...dd.....c.........",
+            "..........c....d.....c..........",
+            "....a....c...........c........e.",
+            ".....a..c...........c.........b.",
+            ".....a.c............c...........",
+            "a.....c............ca.b.........",
+            "....bc.a...........c........e...",
+            ".aaacaaa..........c.............",
+            "...c.aaaaaa...e.............a..."
+        },
+        {
+            "..h.e.e.g...a...b.b........g....",
+            "..h.....g.................bg....",
+            "..h.....g..................g....",
+            "..haa...g..................g....",
+            "..h..aa.g..................g....",
+            "...h.aaag..................g....",
+            "...hh..ag..e...............g...a",
+            "...h.hhhgh......a..........ga...",
+            "...h.a..ghhh...........b.a.g.b..",
+            "...ha.......hhhdd...............",
+            "...h..dd......hdhh....hhhh......",
+            "...he.d.........hhhhhh..........",
+            ".b.h.........hhh..hh.hhhh.......",
+            "...h................hh...hhh....",
+            "...h...a.......e......hh....hh.e",
+            "....h...a..b............hh......",
+            "....h...a..............e..hh....",
+            "....h....a..........e....dd.hh..",
+            "....h....................d....hh",
+            "....h........b........a........."
+        },
+        {
+            ".........g.....ag..dd.dd.....b..",
+            ".........g.....dgb.dd...........",
+            "a........g......g..d............",
+            ".........g......g.a.aaa.......b.",
+            ".....b...g......g......aa...b...",
+            "...a.....g......g..a.dd.....dd..",
+            ".........g......ga.......a..d...",
+            ".........g...dd.g...dd...b......",
+            ".........g......g......b...dd...",
+            ".b...b.......aaaa..........d....",
+            ".................aaa............",
+            "...............b................",
+            "...............dd...............",
+            "................................",
+            "................................",
+            ".dd..b..........................",
+            "...............................a",
+            ".......b........................",
+            "....b.............aa............",
+            "......b...b.........a..........."
+        },
+        {
+            "......a...g.....g...............",
+            "..........g.....g...............",
+            ".b..a.....g.....g..a............",
+            "...f..f..fg.f..fg.f..faaf..f..f.",
+            "..........g.....g...............",
+            "dd........g....aga..............",
+            "d........ag.....g.aaa..........e",
+            "f..f..f..fgaf..fg.f..f..f..f..f.",
+            ".......dd.g.a...g..b...dd.......",
+            ".......d.....a.........d........",
+            "..b......a.a.....a..............",
+            "....f..f..f..f..f..f..f.ef..f..f",
+            "................................",
+            "................................",
+            "...........................e....",
+            ".f..f..f..f..eb.f..f..f..f.af..f",
+            ".....................b..........",
+            "................................",
+            "..............................a.",
+            ".....f..f..f..f..fa.f..f.afaafa."
+        },
+        {
+            ".b...b................gbbbe.b...",
+            ".b......e.....a......bg.b.ab....",
+            ".bb.....b.e.......bbb.g.b.b.....",
+            ".bba..e.........bb..e.gb.dd.....",
+            "b..bb.........bb......g..d...b..",
+            "b.......b...bbb.......g.b.......",
+            "b.........e.....dd...bgb........",
+            "b...............d....bgb........",
+            "....................b.g.......a.",
+            "...................b.b....b.....",
+            "..e......e.........bb...........",
+            "..................bb........b...",
+            "........a........b.b........aba.",
+            ".........a.......bb.........a...",
+            "..........a.....bb...a..........",
+            ".........a.a..ddb.....a.........",
+            "..............dbb.....a.........",
+            "...........aa.bb.......a...b....",
+            "........a.e.eaba................",
+            ".............b..aa.....e........"
+        },
+        {
+            "......g..bb.g.....dd............",
+            "......g.....g.....d.............",
+            ".ge...ge..ddg...ge...ge...ge...e",
+            "......g...d.ge.......e.e.....b..",
+            "..e.a.g.....g......a............",
+            "..b...g.....g......a............",
+            ".ge...ge...gg...ge...ge...gea..e",
+            "......g.....g............a......",
+            "......g.....g.........b...a.....",
+            "............e....e........a.....",
+            ".ge...ge...ge...geb..ge...ge..ae",
+            "..........a.......a......b....a.",
+            "...a...........................a",
+            ".........dd.............a.......",
+            ".ge...ge.d.gea..ge...ge.a.ge...e",
+            ".........................a..b...",
+            ".........................a......",
+            "..........................a.....",
+            ".ge.b.ge...ge...ge...ge...ge...e",
+            "................................"
+        },
+        {
+            "...g.................g....a.....",
+            "..eg.................g..e.......",
+            "...g.................g.....h....",
+            "...g..............b..g.....h....",
+            "..agab.a.........e...g.....h.e.b",
+            "...g.aa..............g...a.h..e.",
+            "...g.....h...........g.....h....",
+            "...g....h............g.....h....",
+            "...g...h......dd.....g.....ha...",
+            "......h..h....dhhb.........h....",
+            "..e..h...h.....ddhhh....e..h....",
+            "....h....h..dd.d....hhhh.e.h.hh.",
+            ".........h.ad.aaa....hhhhhhhh...",
+            "........hhhhhhhhhhhhhhhhh..h....",
+            ".hhhhhhh.......a.hhhh....a.h....",
+            ".............hhhh..e.......h.b..",
+            ".........hhhh..........b...h....",
+            ".....hhhh...........b...e..hh...",
+            "..hhh.....................eh....",
+            ".....................e..hh......"
+        },
+        {
+            "....g...................e..bg...",
+            "...bg.......................g...",
+            "..a.g................a......g...",
+            "....g......a................g..b",
+            "....gb.......b....a.dd......g...",
+            "....g..b..b.........d.......g...",
+            "..a.g....a...........b......g...",
+            "....g.....a..........a......g...",
+            "....g........dd.b....ab.....g.b.",
+            "...b...a.....d........a.........",
+            "........aa............a.........",
+            "..........aa...........aba.ba...",
+            ".........b..a.............aa....",
+            "...............dd.b.........aa..",
+            "...............d.e............a.",
+            "................................",
+            "..........a.....................",
+            ".........e...............b......",
+            "............e...................",
+            ".....b.........................."
+        }
+    };
+
+    private static final String[][][] ITEM_SPRITES = {
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..e.....................",
+                "........................",
+                ".....................e..",
+                "........................",
+                "....aaaaaaa.............",
+                "....adeddda.............",
+                "....addaadadddddddea....",
+                "....addaadaaaaaaaaaa....",
+                "....adddddaaaaaaaaaa....",
+                "....addddda..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....aaaaaaa.............",
+                "....adeddda.............",
+                "....addaadadddddddea....",
+                "....addaadaaaaaaaaaa....",
+                "....adddddaaaaaaaaaa....",
+                "....addddda..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..e.....................",
+                "........................",
+                ".....................e..",
+                "........................",
+                "....aaaaaaa.............",
+                "....adeddda.............",
+                "....addaadadddddddea....",
+                "....addaadaaaaaaaaaa....",
+                "....adddddaaaaaaaaaa....",
+                "....addddda..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....aaaaaaa.............",
+                "....adeddda.............",
+                "....addaadadddddddea....",
+                "....addaadaaaaaaaaaa....",
+                "....adddddaaaaaaaaaa....",
+                "....addddda..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "............e...........",
+                "............e...........",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddafaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                "...eeeeeeeeeeeeeeeeeee..",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                "............e...........",
+                "............e...........",
+                "............e...........",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "..e.........e...........",
+                "............e...........",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddafaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                "...eeeeeeeeeeeeeeeeeee..",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                "............e...........",
+                "............e........e..",
+                "............e...........",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "............e...........",
+                "............e...........",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddafaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                "...eeeeeeeeeeeeeeeeeee..",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                "............e...........",
+                "............e...........",
+                "............e...........",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "..e.........e...........",
+                "............e...........",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddafaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                "...eeeeeeeeeeeeeeeeeee..",
+                ".....aaddaaaeaaddaa.....",
+                ".....aaddaaaeaaddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aadddddeddddaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                ".....aaaaaaaeaaaaaa.....",
+                "............e...........",
+                "............e........e..",
+                "............e...........",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".e......................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbddhda...",
+                "...adddddbdddddbhddda...",
+                "...adddddbdddddbdhdda...",
+                "...adhdddbddddhbdhdda...",
+                "...addhddbdddhdbddhda...",
+                "...adddhdbddhddbdddha...",
+                "...addddhbddhddbdddda...",
+                "...adddddbdhdddbdddda...",
+                "...addbddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "......................e.",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbddhda...",
+                "...adddddbdddddbhddda...",
+                "...adddddbdddddbdhdda...",
+                "...adhdddbddddhbdhdda...",
+                "...addhddbdddhdbddhda...",
+                "...adddhdbddhddbdddha...",
+                "...addddhbddhddbdddda...",
+                "...adddddbdhdddbdddda...",
+                "...addbddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".e......................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbddhda...",
+                "...adddddbdddddbhddda...",
+                "...adddddbdddddbdhdda...",
+                "...adhdddbddddhbdhdda...",
+                "...addhddbdddhdbddhda...",
+                "...adddhdbddhddbdddha...",
+                "...addddhbddhddbdddda...",
+                "...adddddbdhdddbdddda...",
+                "...addbddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "......................e.",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbddhda...",
+                "...adddddbdddddbhddda...",
+                "...adddddbdddddbdhdda...",
+                "...adhdddbddddhbdhdda...",
+                "...addhddbdddhdbddhda...",
+                "...adddhdbddhddbdddha...",
+                "...addddhbddhddbdddda...",
+                "...adddddbdhdddbdddda...",
+                "...addbddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...adddddbdddddbdddda...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaiifffffiiiaiiiaa...",
+                "...aaiifffffiiiiaiiaa...",
+                "...aaiifffffiiiiiaiaa...",
+                "...aaiifffffiiiiiiaaa...",
+                "...aaiiiiiiiiiiiaaiaa...",
+                "...aaiiaaiaaiaaaaaiaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "..i.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaiifffffiiiaiiiaa...",
+                "...aaiifffffiiiiaiiaa...",
+                "...aaiifffffiiiiiaiaa...",
+                "...aaiifffffiiiiiiaaa...",
+                "...aaiiiiiiiiiiiaaiaa...",
+                "...aaiiaaiaaiaaaaaiaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaiifffffiiiaiiiaa...",
+                "...aaiifffffiiiiaiiaa...",
+                "...aaiifffffiiiiiaiaa...",
+                "...aaiifffffiiiiiiaaa...",
+                "...aaiiiiiiiiiiiaaiaa...",
+                "...aaiiaaiaaiaaaaaiaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "..i.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaiifffffiiiaiiiaa...",
+                "...aaiifffffiiiiaiiaa...",
+                "...aaiifffffiiiiiaiaa...",
+                "...aaiifffffiiiiiiaaa...",
+                "...aaiiiiiiiiiiiaaiaa...",
+                "...aaiiaaiaaiaaaaaiaa...",
+                "...aaiiiiiiiiiaiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..f.....................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "....aaaaaaa.............",
+                "....aifiiia.............",
+                "....aiiaaiaiiiiiiifa....",
+                "....aiiaaiaaaaaaaaaa....",
+                "....aiiiiiaaaaaaaaaa....",
+                "....aiiiiia..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....aaaaaaa.............",
+                "....aifiiia.............",
+                "....aiiaaiaiiiiiiifa....",
+                "....aiiaaiaaaaaaaaaa....",
+                "....aiiiiiaaaaaaaaaa....",
+                "....aiiiiia..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..f.....................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "....aaaaaaa.............",
+                "....aifiiia.............",
+                "....aiiaaiaiiiiiiifa....",
+                "....aiiaaiaaaaaaaaaa....",
+                "....aiiiiiaaaaaaaaaa....",
+                "....aiiiiia..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....aaaaaaa.............",
+                "....aifiiia.............",
+                "....aiiaaiaiiiiiiifa....",
+                "....aiiaaiaaaaaaaaaa....",
+                "....aiiiiiaaaaaaaaaa....",
+                "....aiiiiia..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....................f...",
+                "........................",
+                "..ddddd.................",
+                "..ddddd.................",
+                "..ddadd.................",
+                "..ddddddddddddddddd.....",
+                "..ddddfdddddddddddd.....",
+                "..ddddddddddddddddd.....",
+                "..ddddddddddddddddddd...",
+                "..ddadd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                ".................dddd...",
+                ".d......................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..ddddd.................",
+                "..ddddd.................",
+                "..ddadd.................",
+                "..ddddddddddddddddd.....",
+                "..ddddfdddddddddddd.....",
+                "..ddddddddddddddddd.....",
+                "..ddddddddddddddddddd...",
+                "..ddadd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                ".................dddd...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "....................f...",
+                "........................",
+                "..ddddd.................",
+                "..ddddd.................",
+                "..ddadd.................",
+                "..ddddddddddddddddd.....",
+                "..ddddfdddddddddddd.....",
+                "..ddddddddddddddddd.....",
+                "..ddddddddddddddddddd...",
+                "..ddadd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                ".................dddd...",
+                ".d......................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "..ddddd.................",
+                "..ddddd.................",
+                "..ddadd.................",
+                "..ddddddddddddddddd.....",
+                "..ddddfdddddddddddd.....",
+                "..ddddddddddddddddd.....",
+                "..ddddddddddddddddddd...",
+                "..ddadd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                "..ddddd....ddd...dddd...",
+                ".................dddd...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "...............aaaaaa...",
+                "...............aeefea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aaaaaa...",
+                "..............d.........",
+                ".............d..........",
+                "............d...........",
+                "...........d............",
+                "..........d.............",
+                ".........d..............",
+                "........d...............",
+                ".......d................",
+                "..aaaaaa................",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..aaaaaa................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "...............aaaaaa...",
+                "...e...........aeefea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aaaaaa...",
+                "..............d.........",
+                ".............d..........",
+                "............d...........",
+                "...........d............",
+                "..........d.............",
+                ".........d..............",
+                "........d...............",
+                ".......d................",
+                "..aaaaaa................",
+                "..adddda.............e..",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..aaaaaa................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "...............aaaaaa...",
+                "...............aeefea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aaaaaa...",
+                "..............d.........",
+                ".............d..........",
+                "............d...........",
+                "...........d............",
+                "..........d.............",
+                ".........d..............",
+                "........d...............",
+                ".......d................",
+                "..aaaaaa................",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..aaaaaa................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "...............aaaaaa...",
+                "...e...........aeefea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aeeeea...",
+                "...............aaaaaa...",
+                "..............d.........",
+                ".............d..........",
+                "............d...........",
+                "...........d............",
+                "..........d.............",
+                ".........d..............",
+                "........d...............",
+                ".......d................",
+                "..aaaaaa................",
+                "..adddda.............e..",
+                "..adddda................",
+                "..adddda................",
+                "..adddda................",
+                "..aaaaaa................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".......eeee.........f...",
+                ".......eeee.............",
+                "..f..cfeeeec............",
+                ".....ccccccf............",
+                ".....ccccccc.........f..",
+                ".....ccccccc............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "..e.............aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".......eeee.............",
+                ".......eeee.............",
+                ".....cfeeeec............",
+                ".....ccccccf............",
+                ".....ccccccc............",
+                ".....ccccccc............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".......eeee.........f...",
+                ".......eeee.............",
+                "..f..cfeeeec............",
+                ".....ccccccf............",
+                ".....ccccccc.........f..",
+                ".....ccccccc............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "..e.............aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                ".......eeee.............",
+                ".......eeee.............",
+                ".....cfeeeec............",
+                ".....ccccccf............",
+                ".....ccccccc............",
+                ".....ccccccc............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiiaaiaaiaaiaaiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "..i.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiiaaiaaiaaiaaiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiiaaiaaiaaiaaiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "..i.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiifffffiiiiiiiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaiiaaiaaiaaiaaiaa...",
+                "...aaiiiiiiiiiiiiiiaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "...aaaaaaaaaaaaaaaaaa...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "....................j...",
+                "........................",
+                "..j.....................",
+                "........................",
+                "...aaaaaaaaa.........j..",
+                "...aaaaaaaaa............",
+                "...aacccccaa............",
+                "...aacchhcaa............",
+                "...aacchhcaaccccccja....",
+                "...aacchhcaaaaaaaaaa....",
+                "...aacccccaaaaaaahhhh...",
+                "...aacccccaa.aaaahjhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "................ahhhh...",
+                "..h.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaa............",
+                "...aaaaaaaaa............",
+                "...aacccccaa............",
+                "...aacchhcaa............",
+                "...aacchhcaaccccccja....",
+                "...aacchhcaaaaaaaaaa....",
+                "...aacccccaaaaaaahhhh...",
+                "...aacccccaa.aaaahjhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "................ahhhh...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "....................j...",
+                "........................",
+                "..j.....................",
+                "........................",
+                "...aaaaaaaaa.........j..",
+                "...aaaaaaaaa............",
+                "...aacccccaa............",
+                "...aacchhcaa............",
+                "...aacchhcaaccccccja....",
+                "...aacchhcaaaaaaaaaa....",
+                "...aacccccaaaaaaahhhh...",
+                "...aacccccaa.aaaahjhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "................ahhhh...",
+                "..h.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "...aaaaaaaaa............",
+                "...aaaaaaaaa............",
+                "...aacccccaa............",
+                "...aacchhcaa............",
+                "...aacchhcaaccccccja....",
+                "...aacchhcaaaaaaaaaa....",
+                "...aacccccaaaaaaahhhh...",
+                "...aacccccaa.aaaahjhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "...aaaaaaaaa.aaaahhhh...",
+                "................ahhhh...",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        },
+        {
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "..f....f................",
+                ".....ddddddd............",
+                ".....dddddad.........f..",
+                ".....ddddddd............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "..e.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".......f................",
+                ".....ddddddd............",
+                ".....dddddad............",
+                ".....ddddddd............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".....................f..",
+                "..f....f................",
+                ".....ddddddd............",
+                ".....dddddad.........f..",
+                ".....ddddddd............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "..e.....................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            },
+            {
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                ".......f................",
+                ".....ddddddd............",
+                ".....dddddad............",
+                ".....ddddddd............",
+                "....aaaaaaa.............",
+                "....aefeeea.............",
+                "....aeeaaeaeeeeeeefa....",
+                "....aeeaaeaaaaaaaaaa....",
+                "....aeeeeeaaaaaaaaaa....",
+                "....aeeeeea..aaaaaa.....",
+                "....aaaaaaa..aaaaaa.....",
+                ".............aaaaaa.....",
+                "................aaa.....",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................",
+                "........................"
+            }
+        }
+    };
+
+    private static final int[][] ITEM_PALETTES = {
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xff8ad26a, 0xffd8f4b0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffff7a3c, 0xffffd36a, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a},
+        {0xff171b18, 0xff6a4a2a, 0xff8a8266, 0xffd8cba0, 0xffc89a5a, 0xfffff0c0, 0xff6ad2e0, 0xffa73530, 0xff8a9078, 0xff69c77b, 0xff0e0c0a}
+    };
+
     /**
      * Procedural sound engine for WALLBANNON2.
      *
@@ -3055,6 +9350,8 @@ public class GameView extends View {
         private AudioTrack alertTrack;
         private AudioTrack heartbeatTrack;
         private AudioTrack stingTrack;
+        private AudioTrack biomeLayer;
+        private AudioTrack[] monsterVoices;
         private int footstepIndex = 0;
 
         private long nextHeartbeatAt = 0;
@@ -3065,10 +9362,18 @@ public class GameView extends View {
             if (mood != currentMood) {
                 releaseAmbience();
                 currentMood = mood;
+                releaseTrack(biomeLayer);
+                biomeLayer = null;
                 ambience = buildAmbience(mood);
+                biomeLayer = buildBiomeLayer(mood);
                 if (ambience != null) {
                     try {
                         ambience.play();
+                    } catch (Throwable ignored) { }
+                }
+                if (biomeLayer != null) {
+                    try {
+                        biomeLayer.play();
                     } catch (Throwable ignored) { }
                 }
             }
@@ -3081,6 +9386,12 @@ public class GameView extends View {
             if (alertTrack == null) alertTrack = buildAlert();
             if (heartbeatTrack == null) heartbeatTrack = buildHeartbeat();
             if (stingTrack == null) stingTrack = buildSting();
+            if (monsterVoices == null) {
+                monsterVoices = new AudioTrack[8];
+                for (int i = 0; i < monsterVoices.length; i++) {
+                    monsterVoices[i] = buildMonsterVoice(i);
+                }
+            }
         }
 
         /** Stops and releases every track. Safe to call many times. */
@@ -3098,6 +9409,12 @@ public class GameView extends View {
             heartbeatTrack = null;
             releaseTrack(stingTrack);
             stingTrack = null;
+            releaseTrack(biomeLayer);
+            biomeLayer = null;
+            if (monsterVoices != null) {
+                for (AudioTrack voice : monsterVoices) releaseTrack(voice);
+                monsterVoices = null;
+            }
             currentMood = -1;
             nextHeartbeatAt = 0;
         }
@@ -3144,6 +9461,101 @@ public class GameView extends View {
                 track.write(samples, 0, samples.length);
                 track.setLoopPoints(0, samples.length, -1);
                 track.setVolume(volume);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private AudioTrack buildBiomeLayer(int mood) {
+            try {
+                final int seconds = 2;
+                short[] samples = new short[RATE * seconds];
+                Random noise = new Random(7717 + mood * 131);
+                double root = 42.0 + (mood % 11) * 7.0;
+                for (int i = 0; i < samples.length; i++) {
+                    double t = i / (double) RATE;
+                    double envelope = 0.65 + 0.35 * Math.sin(2.0 * Math.PI * t / seconds);
+                    double layer = Math.sin(2.0 * Math.PI * root * t) * 0.055;
+                    layer += Math.sin(2.0 * Math.PI * root * 2.01 * t) * 0.025;
+                    if (mood == 1 || mood == 4 || mood == 9) {
+                        layer += (noise.nextDouble() - 0.5) * 0.045;
+                        layer += Math.sin(2.0 * Math.PI * 7.0 * t) * 0.018;
+                    } else if (mood == 2 || mood == 6) {
+                        double drip = Math.sin(2.0 * Math.PI * (620.0 - 280.0 * t) * t);
+                        layer += drip * Math.exp(-((t * 3.0) % 1.0) * 9.0) * 0.055;
+                    } else if (mood == 3 || mood == 7) {
+                        layer += Math.sin(2.0 * Math.PI * 190.0 * t
+                                + Math.sin(t * 4.0) * 2.0) * 0.025;
+                        layer += (noise.nextDouble() - 0.5) * 0.018;
+                    } else if (mood == 8) {
+                        int step = (int) (t * 8.0) % 4;
+                        if (step == 0) layer += Math.sin(2.0 * Math.PI * 880.0 * t) * 0.035;
+                        if (step == 2) layer += Math.sin(2.0 * Math.PI * 1320.0 * t) * 0.022;
+                    } else if (mood == 10) {
+                        layer += Math.sin(2.0 * Math.PI * 36.0 * t) * 0.045;
+                        layer += (noise.nextDouble() - 0.5) * 0.025;
+                    } else {
+                        layer += (noise.nextDouble() - 0.5) * 0.012;
+                    }
+                    samples[i] = (short) (Math.max(-1, Math.min(1, layer * envelope)) * 18000);
+                }
+                AudioTrack track = newTrack(samples.length * 2);
+                if (track == null) return null;
+                track.write(samples, 0, samples.length);
+                track.setLoopPoints(0, samples.length, -1);
+                track.setVolume(0.24f);
+                return track;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private AudioTrack buildMonsterVoice(int kind) {
+            try {
+                int length = RATE / 2;
+                short[] samples = new short[length];
+                Random noise = new Random(4400 + kind * 97);
+                double base = 62.0 + kind * 19.0;
+                for (int i = 0; i < length; i++) {
+                    double t = i / (double) RATE;
+                    double envelope = Math.min(1.0, t * 14.0) * Math.exp(-t * 3.2);
+                    double voice = Math.sin(2.0 * Math.PI * base * t) * 0.28;
+                    voice += Math.sin(2.0 * Math.PI * base * 1.51 * t) * 0.16;
+                    if (kind == 0) {
+                        voice += Math.sin(2.0 * Math.PI * 43.0 * t) * 0.22;
+                        voice += (noise.nextDouble() - 0.5) * 0.18;
+                    } else if (kind == 1) {
+                        voice += Math.sin(2.0 * Math.PI * 170.0 * t
+                                + Math.sin(t * 31.0) * 3.0) * 0.18;
+                        voice += (noise.nextDouble() - 0.5) * 0.22;
+                    } else if (kind == 2) {
+                        voice += Math.sin(2.0 * Math.PI * 330.0 * t) * 0.12;
+                        voice += Math.sin(2.0 * Math.PI * 477.0 * t) * 0.08;
+                    } else if (kind == 3) {
+                        voice += Math.sin(2.0 * Math.PI * (base + 90.0 * t) * t) * 0.25;
+                        voice += (noise.nextDouble() - 0.5) * 0.25;
+                    } else if (kind == 4) {
+                        voice += Math.sin(2.0 * Math.PI * 520.0 * t
+                                + Math.sin(t * 8.0) * 2.0) * 0.13;
+                        voice += Math.sin(2.0 * Math.PI * 780.0 * t) * 0.06;
+                    } else if (kind == 5) {
+                        voice += (noise.nextDouble() - 0.5) * 0.28;
+                        voice += Math.sin(2.0 * Math.PI * 95.0 * t) * 0.16;
+                    } else if (kind == 6) {
+                        voice += Math.sin(2.0 * Math.PI * 990.0 * t) * 0.12;
+                        voice += Math.sin(2.0 * Math.PI * 1480.0 * t) * 0.08;
+                        if ((int) (t * 20.0) % 3 == 0) voice += 0.12;
+                    } else {
+                        voice += Math.sin(2.0 * Math.PI * 34.0 * t) * 0.32;
+                        voice += (noise.nextDouble() - 0.5) * 0.24;
+                    }
+                    samples[i] = (short) (Math.max(-1, Math.min(1, voice * envelope)) * 21000);
+                }
+                AudioTrack track = newTrack(length * 2);
+                if (track == null) return null;
+                track.write(samples, 0, samples.length);
+                track.setVolume(0.48f);
                 return track;
             } catch (Throwable ignored) {
                 return null;
@@ -3315,6 +9727,20 @@ public class GameView extends View {
             } catch (Throwable ignored) { }
         }
 
+        public synchronized void monsterVoice(int kind) {
+            if (kind < 0 || kind > 7) return;
+            if (monsterVoices == null) return;
+            AudioTrack track = monsterVoices[kind];
+            if (track == null) return;
+            try {
+                track.pause();
+                track.flush();
+                track.setPlaybackHeadPosition(0);
+                track.setVolume(0.55f);
+                track.play();
+            } catch (Throwable ignored) { }
+        }
+
         /** Heartbeat throttled internally; intensity 0..1 scales the volume. */
         public synchronized void heartbeat(float intensity, long now) {
             if (heartbeatTrack == null || intensity <= 0.05f) return;
@@ -3346,6 +9772,9 @@ public class GameView extends View {
             if (ambience == null) return;
             try {
                 ambience.setVolume(0.16f + 0.14f * (1f - Math.min(1, tension)));
+                if (biomeLayer != null) {
+                    biomeLayer.setVolume(0.24f - 0.10f * Math.min(1, tension));
+                }
             } catch (Throwable ignored) { }
         }
     }
@@ -3369,7 +9798,8 @@ public class GameView extends View {
         public final int[] wallColors;
         public final int accent;
 
-        /** 0 dust, 1 steam, 2 drips, 3 spores, 4 embers, 5 ash */
+        /** 0 dust, 1 steam, 2 drips, 3 spores, 4 embers, 5 ash,
+         *  6 water, 7 mycelium, 8 digital rain, 9 reactor embers */
         public final int particleKind;
         /** Base darkness alpha applied over the room. */
         public final int darkness;
@@ -3378,8 +9808,8 @@ public class GameView extends View {
         public final float monsterSpeed;
 
         public final int puzzleType;
-        public final String code;
-        public final int[] valveTarget;
+        public String code;
+        public int[] valveTarget;
 
         public final int[] itemPos;
         public final int[] notePos;
@@ -3389,6 +9819,9 @@ public class GameView extends View {
         /** 0 desk, 1 pipes, 2 shelves, 3 tanks, 4 crates, 5 machinery */
         public final int propKind;
         public int difficulty = 1;
+        public int[] lastSequence;
+        public int[] lastWireOrder;
+        public boolean[] lastFuseState;
 
         public LevelData(String name, String subtitle, String intro, String itemName,
                          String puzzleHint, int[] floorColors, int[] wallColors, int accent,
@@ -3505,6 +9938,42 @@ public class GameView extends View {
                             new int[]{70, 186}, new int[]{180, 150}, new int[]{360, 140},
                             new int[]{430, 120}, 1),
                     new LevelData(
+                            "ГРИБНИЦА", "НОЧНАЯ СМЕНА 09",
+                            "СПОРЫ В ТЕМНОТЕ. ВКЛЮЧИ ВСЕ ПРЕДОХРАНИТЕЛИ.",
+                            "СПОРОВЫЙ КЛЮЧ",
+                            "КАЖДЫЙ ТУМБЛЕР ПЕРЕКЛЮЧАЕТ СОСЕДЕЙ. ЦЕЛЬ — ВСЕ ON",
+                            new int[]{0xff26352b, 0xff203027, 0xff2d4032, 0xff24352b},
+                            new int[]{0xff45634c, 0xff527a58, 0xff385444, 0xff629068},
+                            0xff8ad26a, 7, 0xe8,
+                            5, 38f,
+                            Puzzle.TYPE_FUSES, "", new int[]{0, 0, 0},
+                            new int[]{80, 180}, new int[]{180, 150}, new int[]{350, 140},
+                            new int[]{430, 90}, 7),
+                    new LevelData(
+                            "СЕРВЕРНАЯ", "НОЧНАЯ СМЕНА 10",
+                            "ЦИФРОВОЙ ДОЖДЬ И ХОЛОДНЫЙ СКАНЕР. КОД МЕНЯЕТСЯ КАЖДЫЙ РАЗ.",
+                            "ЦИФРОВОЙ КЛЮЧ",
+                            "ЗАПИСКА СОДЕРЖИТ СВЕЖИЙ 4-ЗНАЧНЫЙ КОД",
+                            new int[]{0xff202b38, 0xff1b2732, 0xff273746, 0xff202e3a},
+                            new int[]{0xff405a70, 0xff4e6c84, 0xff344c60, 0xff5c7c94},
+                            0xff6ad2e0, 8, 0xe9,
+                            6, 44f,
+                            Puzzle.TYPE_CODE, "", new int[]{0, 0, 0},
+                            new int[]{70, 180}, new int[]{240, 150}, new int[]{350, 140},
+                            new int[]{430, 90}, 8),
+                    new LevelData(
+                            "ЯДРО", "НОЧНАЯ СМЕНА 11",
+                            "ЖАР, ПЕПЕЛ И ТИТАН. ОТРЕГУЛИРУЙ ДАВЛЕНИЕ ПОСЛЕДНИЙ РАЗ.",
+                            "ТИТАНОВЫЙ КЛЮЧ",
+                            "ЦЕЛЕВОЕ ДАВЛЕНИЕ ГЕНЕРИРУЕТСЯ ЗАНОВО",
+                            new int[]{0xff382724, 0xff30211f, 0xff402d28, 0xff35231f},
+                            new int[]{0xff684238, 0xff7a5040, 0xff54362f, 0xff8a5c48},
+                            0xffff7a3c, 9, 0xef,
+                            7, 34f,
+                            Puzzle.TYPE_VALVES, "", new int[]{0, 0, 0},
+                            new int[]{300, 170}, new int[]{180, 150}, new int[]{120, 140},
+                            new int[]{430, 158}, 9),
+                    new LevelData(
                             "ЧЕРДАК", "ФИНАЛЬНЫЙ ВЫХОД",
                             "ПОСЛЕДНЯЯ ДВЕРЬ. КОД ИЗ АРХИВА ОТКРОЕТ ЕЁ. БЕГИ.",
                             "КЛЮЧ ОТ ЧЕРДАКА",
@@ -3525,7 +9994,31 @@ public class GameView extends View {
             levels[5].difficulty = 2;
             levels[6].difficulty = 3;
             levels[7].difficulty = 3;
+            levels[8].difficulty = 3;
+            levels[9].difficulty = 4;
+            levels[10].difficulty = 4;
             return levels;
+        }
+
+        public void randomizePuzzle(Random rng) {
+            if (puzzleType == Puzzle.TYPE_CODE) {
+                String previous = code;
+                String generated;
+                do {
+                    StringBuilder builder = new StringBuilder();
+                    for (int i = 0; i < 4; i++) builder.append(rng.nextInt(10));
+                    generated = builder.toString();
+                } while (generated.equals(previous));
+                code = generated;
+            } else if (puzzleType == Puzzle.TYPE_VALVES) {
+                int[] previous = valveTarget;
+                int[] generated;
+                do {
+                    generated = new int[]{rng.nextInt(4), rng.nextInt(4), rng.nextInt(4)};
+                } while (java.util.Arrays.equals(generated, previous)
+                        || java.util.Arrays.equals(generated, new int[]{0, 0, 0}));
+                valveTarget = generated;
+            }
         }
 
         public int floorColor(int tx, int ty) {
@@ -3580,6 +10073,12 @@ public class GameView extends View {
                 visionLit = 150; visionDark = 110; hearRange = 180;
             } else if (kind == 4) { // Weeper: slow but tracks everything
                 visionLit = 190; visionDark = 140; hearRange = 240;
+            } else if (kind == 5) { // Spore: enormous hearing, poor eyesight
+                visionLit = 125; visionDark = 75; hearRange = 310;
+            } else if (kind == 6) { // Scanner: sees through darkness
+                visionLit = 220; visionDark = 165; hearRange = 255;
+            } else if (kind == 7) { // Titan: powerful senses and a wide catch radius
+                visionLit = 230; visionDark = 125; hearRange = 290;
             } else {                // Stalker: sharp eyes
                 visionLit = 205; visionDark = 80; hearRange = 170;
             }
@@ -3591,6 +10090,25 @@ public class GameView extends View {
 
         public int getKind() {
             return kind;
+        }
+
+        public String getName() {
+            switch (kind) {
+                case 1: return "ПОЛЗУН";
+                case 2: return "НАБЛЮДАТЕЛЬ";
+                case 3: return "ПЁС";
+                case 4: return "ПЛАКСИВА";
+                case 5: return "СПОРОВИК";
+                case 6: return "СКАНЕР";
+                case 7: return "ТИТАН";
+                default: return "СТАЛКЕР";
+            }
+        }
+
+        public float getCatchRadius() {
+            if (kind == 7) return 20f;
+            if (kind == 6) return 16f;
+            return 14f;
         }
 
         public float distanceTo(float px, float py) {
@@ -3663,6 +10181,8 @@ public class GameView extends View {
                     targetX = lastKnownX;
                     targetY = lastKnownY;
                     speed = baseSpeed * (canHear ? 1.3f : 1.12f);
+                    if (kind == 7) speed *= 1.35f;
+                    if (kind == 5 && d < 70) speed *= 0.9f;
                     if (d < 60) speed *= 1.25f;
                     break;
                 case SEARCH:
@@ -3693,8 +10213,9 @@ public class GameView extends View {
             x = clamp(x, 25, 455);
             y = clamp(y, 67, 196);
 
-            if (d < 14) return true;
-            return state == CHASE && d < 22 && canHear;
+            float catchRadius = getCatchRadius();
+            if (d < catchRadius) return true;
+            return state == CHASE && d < catchRadius + 8 && canHear;
         }
 
         private static int cellIndex(float x, float y) {
@@ -3862,6 +10383,7 @@ public class GameView extends View {
         public static final int TYPE_VALVES = 2;
         public static final int TYPE_SIMON = 3;
         public static final int TYPE_WIRES = 4;
+        public static final int TYPE_FUSES = 5;
 
         public static final int BTN_ENTER = 8;
         public static final int BTN_CLOSE = 9;
@@ -3873,11 +10395,11 @@ public class GameView extends View {
 
         // Code lock state.
         public int[] entry = new int[4];
-        private final String code;
+        private String code;
 
         // Valve state.
         public int[] valves = new int[3];
-        private final int[] target;
+        private int[] target;
 
         // Simon state.
         public int[] rightColors = new int[4];
@@ -3885,39 +10407,76 @@ public class GameView extends View {
         public boolean[] linkedRight = new boolean[4];
         public int selectedWire = -1;
 
+        // Fuse box state: every switch also toggles its immediate neighbours.
+        public boolean[] fuseOn = new boolean[]{true, true, true, true, true};
+
         private int[] sequence;
         private boolean showing = false;
         private long phaseAt = 0;
         private int showIndex = -1;
         private int inputIndex = 0;
-        private final Random rng = new Random(4242);
+        private final Random rng;
 
         public Puzzle(LevelData level) {
+            this(level, new Random().nextLong());
+        }
+
+        public Puzzle(LevelData level, long seed) {
             this.type = level.puzzleType;
+            this.rng = new Random(seed);
+            level.randomizePuzzle(rng);
             this.code = level.code;
-            this.target = level.valveTarget;
+            this.target = level.valveTarget == null
+                    ? new int[]{0, 0, 0} : level.valveTarget.clone();
             if (type == TYPE_SIMON) {
-                sequence = new int[3 + level.difficulty];
-                for (int i = 0; i < sequence.length; i++) {
-                    sequence[i] = rng.nextInt(4);
-                }
+                do {
+                    sequence = new int[3 + level.difficulty];
+                    for (int i = 0; i < sequence.length; i++) {
+                        sequence[i] = rng.nextInt(4);
+                    }
+                } while (java.util.Arrays.equals(sequence, level.lastSequence));
+                level.lastSequence = sequence.clone();
+            }
+            if (type == TYPE_FUSES) {
+                do {
+                    for (int i = 0; i < 5; i++) fuseOn[i] = true;
+                    int scrambles = 4 + level.difficulty;
+                    for (int i = 0; i < scrambles; i++) toggleFuses(rng.nextInt(5));
+                    if (allFusesOn()) toggleFuses(rng.nextInt(5));
+                } while (java.util.Arrays.equals(fuseOn, level.lastFuseState));
+                level.lastFuseState = fuseOn.clone();
             }
             if (type == TYPE_WIRES) {
-                rightColors = new int[]{0, 1, 2, 3};
-                for (int i = 3; i > 0; i--) {
-                    int j = rng.nextInt(i + 1);
-                    int tmp = rightColors[i];
-                    rightColors[i] = rightColors[j];
-                    rightColors[j] = tmp;
-                }
-                boolean same = true;
-                for (int i = 0; i < 4; i++) if (rightColors[i] != i) same = false;
-                if (same) {
-                    int tmp = rightColors[0];
-                    rightColors[0] = rightColors[1];
-                    rightColors[1] = tmp;
-                }
+                do {
+                    rightColors = new int[]{0, 1, 2, 3};
+                    for (int i = 3; i > 0; i--) {
+                        int j = rng.nextInt(i + 1);
+                        int tmp = rightColors[i];
+                        rightColors[i] = rightColors[j];
+                        rightColors[j] = tmp;
+                    }
+                    boolean same = true;
+                    for (int i = 0; i < 4; i++) if (rightColors[i] != i) same = false;
+                    if (same) {
+                        int tmp = rightColors[0];
+                        rightColors[0] = rightColors[1];
+                        rightColors[1] = tmp;
+                    }
+                } while (java.util.Arrays.equals(rightColors, level.lastWireOrder));
+                level.lastWireOrder = rightColors.clone();
             }
+        }
+
+        public String codeText() {
+            return code == null ? "" : code;
+        }
+
+        public int[] targetSnapshot() {
+            return target == null ? new int[0] : target.clone();
+        }
+
+        public int[] sequenceSnapshot() {
+            return sequence == null ? new int[0] : sequence.clone();
         }
 
         public void open(long now) {
@@ -3943,6 +10502,27 @@ public class GameView extends View {
 
         public boolean isWires() {
             return type == TYPE_WIRES;
+        }
+
+        public boolean isFuses() {
+            return type == TYPE_FUSES;
+        }
+
+        public int fuseCount() {
+            int n = 0;
+            for (boolean on : fuseOn) if (on) n++;
+            return n;
+        }
+
+        private boolean allFusesOn() {
+            return fuseCount() == fuseOn.length;
+        }
+
+        private void toggleFuses(int button) {
+            for (int d = -1; d <= 1; d++) {
+                int i = button + d;
+                if (i >= 0 && i < fuseOn.length) fuseOn[i] = !fuseOn[i];
+            }
         }
 
         public int linkedCount() {
@@ -4011,6 +10591,8 @@ public class GameView extends View {
                     return tapSimon(button, now);
                 case TYPE_WIRES:
                     return tapWires(button);
+                case TYPE_FUSES:
+                    return tapFuses(button);
                 default:
                     return false;
             }
@@ -4076,6 +10658,15 @@ public class GameView extends View {
                 return false;
             }
             return false;
+        }
+
+        private boolean tapFuses(int button) {
+            if (button < 0 || button >= fuseOn.length) return false;
+            toggleFuses(button);
+            if (!allFusesOn()) return false;
+            solved = true;
+            active = false;
+            return true;
         }
 
         private boolean tapSimon(int button, long now) {
