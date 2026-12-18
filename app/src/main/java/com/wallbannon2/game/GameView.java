@@ -497,23 +497,173 @@ public class GameView extends View {
     // Scene rendering
     // ------------------------------------------------------------------
 
+    private void drawLightGlow(long now) {
+        // Warm torch glow painted over the darkness.
+        for (int i = 0; i < 2; i++) {
+            int tx = i == 0 ? 70 : 410;
+            int flick = (int) (Math.sin(now / 90.0 + i * 2) * 3);
+            fill(0x14ff7a2f);
+            g.drawCircle(tx, 74, 26 + flick, p);
+            fill(0x1affb45a);
+            g.drawCircle(tx, 74, 14 + flick, p);
+        }
+        if (lamp && battery > 0 && !hiding) {
+            fill(0x0dffe9a0);
+            g.drawCircle(px, py, 34, p);
+        }
+        if (hasItem && puzzleSolved) {
+            fill(0x22ffffff);
+            g.drawCircle(256, 82, 24 + (int) (Math.sin(now / 200.0) * 3), p);
+            fill((0x18 << 24) | (level.accent & 0x00ffffff));
+            g.drawCircle(256, 82, 34, p);
+        }
+        if (now < flareUntil) {
+            fill(0x22ff5a2f);
+            g.drawCircle((int) flareX, (int) flareY, 30, p);
+        }
+    }
+
+    private void drawGrimeAndDecals(long now) {
+        // Wall cracks.
+        int[][] cracks = {{150, 70}, {340, 90}, {230, 150}, {60, 120}, {420, 100}};
+        for (int i = 0; i < cracks.length; i++) {
+            int cx = cracks[i][0], cy = cracks[i][1];
+            line(cx, cy, cx + 4, cy + 6, 0xff14100e);
+            line(cx + 4, cy + 6, cx + 2, cy + 12, 0xff14100e);
+            line(cx + 4, cy + 6, cx + 9, cy + 9, 0xff14100e);
+        }
+        // Old blood smears.
+        int[][] blood = {{180, 200}, {320, 160}, {90, 140}};
+        for (int i = 0; i < blood.length; i++) {
+            int bx = blood[i][0], by = blood[i][1];
+            rect(bx, by, 9, 2, 0xff4a1f1c);
+            rect(bx + 3, by + 2, 5, 2, 0xff4a1f1c);
+            dot(bx + 10, by + 1, 0xff5a2420);
+        }
+        // Skulls on the floor.
+        int[][] skulls = {{150, 180}, {350, 170}, {260, 120}};
+        for (int i = 0; i < skulls.length; i++) drawSkull(skulls[i][0], skulls[i][1]);
+        // Hanging chains with hooks.
+        for (int i = 0; i < 3; i++) {
+            int cx = 170 + i * 70;
+            int sway = (int) (Math.sin(now / 300.0 + i) * 2);
+            line(cx, 58, cx + sway, 74, 0xff4a5148);
+            line(cx + sway, 74, cx + sway, 82, 0xff4a5148);
+            rect(cx + sway - 2, 82, 5, 3, 0xff6a7160);
+            dot(cx + sway, 85, 0xff8a9078);
+        }
+        // Blood dripping from the ceiling.
+        for (int i = 0; i < 2; i++) {
+            int dx = 200 + i * 90;
+            int fall = (int) ((now / 60 + i * 13) % 40);
+            rect(dx, 58, 2, 3, 0xff5a2420);
+            if (fall < 30) rect(dx, 62 + fall, 1, 3, 0xff6a2a24);
+        }
+        // Scratch marks and a desperate wall message.
+        for (int i = 0; i < 3; i++) line(390 + i * 3, 150, 386 + i * 3, 162, 0xff3a1f1c);
+        text("ПОМОГИ", 146, 100, 6, 0xff5a2420);
+        // Moss in damp biomes.
+        if (level.particleKind == 2 || level.particleKind == 6) {
+            for (int i = 0; i < 20; i++) {
+                int mx = 24 + (i * 71) % 430;
+                int my = 64 + (i * 37) % 120;
+                dot(mx, my, 0xff3a5a3a);
+                dot(mx + 1, my + 1, 0xff2a4a2a);
+            }
+        }
+    }
+
+    private void drawSkull(int x, int y) {
+        rect(x, y, 7, 5, 0xffc8c0a8);
+        rect(x + 1, y + 5, 5, 2, 0xffb8b098);
+        dot(x + 1, y + 2, 0xff1a1612);
+        dot(x + 5, y + 2, 0xff1a1612);
+        dot(x + 3, y + 5, 0xff1a1612);
+    }
+
+    private void drawWallDetails(long now) {
+        rect(176, 66, 34, 24, 0xff1a1512);
+        rect(178, 68, 30, 20, 0xffb1a98b);
+        for (int i = 0; i < 4; i++) rect(181, 72 + i * 4, 20 - i * 3, 1, 0xff4b5145);
+        dot(204, 70, 0xff9a3931);
+        for (int i = 0; i < 6; i++) {
+            rect(196 + i * 4, 56, 2, 4, (i % 2 == 0) ? level.accent : 0xff252a24);
+        }
+        rect(452, 70, 3, 60, level.wallColor(0));
+        rect(450, 96, 7, 4, level.wallColor(2));
+        fill(level.wallColor(1));
+        g.drawCircle(453, 98, 5, p);
+        rect(36, 100, 22, 28, 0xff201a16);
+        rect(38, 102, 18, 24, 0xff8a7a5a);
+        rect(40, 106, 14, 2, 0xff3a2f24);
+        rect(40, 111, 10, 1, 0xff5a4a34);
+        rect(40, 115, 12, 1, 0xff5a4a34);
+        if ((now / 700) % 3 == 0) dot(52, 104, 0xffc8b88a);
+        rect(140, 220, 20, 3, 0xff3a1512);
+        rect(146, 218, 8, 2, 0xff4a1f1c);
+        line(142, 219, 156, 219, 0xff6a3a30);
+        rect(330, 100, 16, 3, 0xff3a1512);
+        line(332, 101, 344, 101, 0xff6a3a30);
+    }
+
+    private void drawBigSkull(int x, int y) {
+        rect(x + 4, y, 20, 4, 0xffc8c0a8);
+        rect(x, y + 4, 28, 14, 0xffc8c0a8);
+        rect(x + 4, y + 18, 20, 6, 0xffb8b098);
+        rect(x + 5, y + 8, 7, 6, 0xff1a1612);
+        rect(x + 16, y + 8, 7, 6, 0xff1a1612);
+        dot(x + 7, y + 10, 0xffff5a4a);
+        dot(x + 18, y + 10, 0xffff5a4a);
+        rect(x + 12, y + 15, 4, 3, 0xff1a1612);
+        for (int i = 0; i < 4; i++) rect(x + 6 + i * 5, y + 19, 2, 4, 0xff1a1612);
+    }
+
+    private void drawFog(long now) {
+        for (int i = 0; i < 3; i++) {
+            int y = 100 + i * 45;
+            int off = (int) (Math.sin(now / 1200.0 + i * 2) * 30);
+            int alpha = 8 + i * 4;
+            rect(18 + off, y, 444, 10, (alpha << 24) | 0x8a9a90);
+            rect(18 - off, y + 12, 444, 6, ((alpha / 2) << 24) | 0x8a9a90);
+        }
+    }
+
+    private void drawCRT(long now) {
+        // Subtle scanlines and corner vignette for a retro monitor feel.
+        for (int y = 0; y < VH; y += 4) {
+            rect(0, y, VW, 1, 0x06000000);
+        }
+        for (int i = 0; i < 4; i++) {
+            int a = 0x18 + i * 0x10;
+            rect(i * 2, i * 2, VW - i * 4, 2, a << 24);
+            rect(i * 2, VH - i * 2 - 2, VW - i * 4, 2, a << 24);
+            rect(i * 2, i * 2, 2, VH - i * 4, a << 24);
+            rect(VW - i * 2 - 2, i * 2, 2, VH - i * 4, a << 24);
+        }
+    }
+
     private void drawScene(long now) {
         g.drawColor(0xff101613);
         drawFloor();
         drawWalls(now);
         drawDecor();
         drawProps(now);
+        drawGrimeAndDecals(now);
+        drawWallDetails(now);
         drawFlare(now);
+        drawFog(now);
         drawParticles(now);
         drawMonster(now);
         drawBanana();
         drawAmbientFx(now);
         drawDarkness(now);
+        drawLightGlow(now);
         drawHurtFlash(now);
         drawHUD(now);
         if (bag) drawInventory();
         if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
         drawOverlays(now);
+        drawCRT(now);
     }
 
     private void drawFloor() {
@@ -522,6 +672,14 @@ public class GameView extends View {
                 int tx = x / 12, ty = y / 12;
                 rect(x, y, 11, 11, level.floorColor(tx, ty));
                 rect(x + 1, y + 1, 2, 1, level.wallColor(3));
+                rect(x, y + 10, 11, 1, 0x33000000);
+                rect(x + 10, y, 1, 11, 0x22000000);
+                if ((tx * 7 + ty * 13) % 11 == 0) {
+                    line(x + 2, y + 2, x + 6, y + 6, 0xff14100e);
+                    line(x + 6, y + 6, x + 4, y + 9, 0xff14100e);
+                    line(x + 6, y + 6, x + 9, y + 8, 0xff14100e);
+                }
+                if ((tx + ty) % 7 == 0) rect(x + 2, y + 2, 7, 1, level.wallColor(1));
                 if (((tx + ty) % 5) == 0) {
                     dot(x + 8, y + 3, level.wallColor(2));
                     dot(x + 7, y + 4, level.wallColor(2));
@@ -851,6 +1009,13 @@ public class GameView extends View {
         rect(75, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
         rect(365, 24, 35, 5, level.wallColor(2));
         rect(368, 25, 29, 2, flicker ? level.accent : level.wallColor(1));
+        line(89, 29, 89, 40, level.wallColor(1));
+        line(382, 29, 382, 40, level.wallColor(1));
+        if (flicker) {
+            fill(0x10ffe9c0);
+            g.drawCircle(89, 46, 20, p);
+            g.drawCircle(382, 46, 20, p);
+        }
     }
 
     /** Ambient particles unique to each biome. */
@@ -957,6 +1122,23 @@ public class GameView extends View {
                 rect(x + 2, y - 13, 2, 2, 0xffd6b89b);
                 line(x - 11, y + 1, x - 19, y + 14, 0xff090d0b);
                 line(x + 11, y + 1, x + 18, y + 14, 0xff090d0b);
+                // Animated fingers, drool and tattered cloth.
+                int finger = (int) (Math.sin(monster.pulse * 2) * 2);
+                for (int i = 0; i < 3; i++) {
+                    line(x - 17 + sway, y + 10 + i * 2, x - 20 + sway + finger, y + 15 + i * 2, 0xff4b5144);
+                    line(x + 11 - sway, y + 11 + i * 2, x + 14 - sway - finger, y + 16 + i * 2, 0xff555a48);
+                }
+                int drip = (int) ((SystemClock.uptimeMillis() / 120) % 6);
+                rect(x, y - 12 + drip, 1, 3, 0xff8c3328);
+                for (int i = 0; i < 3; i++) {
+                    int sway2 = (int) (Math.sin(monster.pulse + i) * 2);
+                    rect(x - 9 + i * 7 + sway2, y + 4, 2, 8, 0xff1a211d);
+                }
+                if (monster.alert) {
+                    fill(0x33ff3c32);
+                    g.drawCircle(x - 4, y - 19, 5, p);
+                    g.drawCircle(x + 4, y - 19, 5, p);
+                }
                 break;
             }
             case 1: {
@@ -982,6 +1164,22 @@ public class GameView extends View {
                 dot(x + 6, y - 4, 0xff777968);
                 line(x - 13, y + 4, x - 19, y + 13, 0xffddd0a9);
                 line(x + 13, y + 4, x + 19, y + 13, 0xffddd0a9);
+                // Mandibles, slime and pulsing egg sac.
+                int mand = (int) (Math.sin(monster.pulse * 3) * 2);
+                line(x - 6, y - 12, x - 9 - mand, y - 16, 0xff8d8975);
+                line(x + 6, y - 12, x + 9 + mand, y - 16, 0xff8d8975);
+                int sac = (int) (Math.sin(monster.pulse) * 1.5f);
+                rect(x - 3, y - 6 - sac, 7, 5 + sac, 0xff9a8f70);
+                dot(x - 1, y - 4, 0xff6e3b34);
+                int slime = (int) ((SystemClock.uptimeMillis() / 100) % 5);
+                rect(x - 12, y + 2 + slime, 1, 2, 0xffc1b99b);
+                rect(x + 10, y + 3 + ((slime + 2) % 5), 1, 2, 0xffc1b99b);
+                if (monster.alert) {
+                    for (int i = 0; i < 3; i++) {
+                        line(x - 21 - i, y + 8 + i * 2, x - 25 - i, y + 12 + i * 2, 0xffddd0a9);
+                        line(x + 21 + i, y + 8 + i * 2, x + 25 + i, y + 12 + i * 2, 0xffddd0a9);
+                    }
+                }
                 break;
             }
             case 2: {
@@ -1005,6 +1203,19 @@ public class GameView extends View {
                 line(x + 5, y + 6, x + 9, y + 20, 0xff171f1b);
                 line(x + 11, y + 5, x + 18, y + 16, 0xff090e0c);
                 rect(x - 7, y + 6, 14, 2, 0xff3c453b);
+                // Blinking extra eyes and waving tendrils.
+                for (int i = 0; i < 4; i++) {
+                    boolean blink = ((SystemClock.uptimeMillis() / 400 + i * 3) % 7) != 0;
+                    if (blink) dot(x - 9 + i * 6, y - 6 + (i % 2) * 3, 0xffff6a4a);
+                }
+                for (int i = 0; i < 3; i++) {
+                    int wave = (int) (Math.sin(monster.pulse * 0.8f + i * 2) * 3);
+                    line(x - 8 + i * 8, y + 8, x - 10 + i * 8 + wave, y + 20, 0xff202824);
+                }
+                if (monster.alert) {
+                    fill(0x33ff4438);
+                    g.drawCircle(x, y - 12, 16, p);
+                }
                 break;
             }
             case 3: {
@@ -1021,6 +1232,15 @@ public class GameView extends View {
                 rect(x - 16, y + 11 + lp, 6, 2, 0xff0d0908);
                 rect(x + 4, y + 11 - lp, 6, 2, 0xff0d0908);
                 line(x + 12, y - 2, x + 20, y - 8 + sway, 0xff2e211b);
+                // Running legs, drool and exposed ribs when chasing.
+                int run = monster.alert ? (int) (Math.sin(monster.pulse * 4) * 3) : lp;
+                rect(x - 12, y + 6, 4, 6 + run, 0xff1a1210);
+                rect(x + 6, y + 6, 4, 6 - run, 0xff1a1210);
+                rect(x - 17, y - 3, 2, 2, 0xff8c3328);
+                if (monster.alert) {
+                    for (int i = 0; i < 3; i++) rect(x - 6 + i * 5, y - 1, 3, 1, 0xff6a5a48);
+                    line(x + 20, y - 8 + sway, x + 24, y - 4 + sway, 0xff2e211b);
+                }
                 break;
             }
             case 4: {
@@ -1036,6 +1256,20 @@ public class GameView extends View {
                 for (int i = 0; i < 4; i++) rect(x - 9 + i * 5, y + 2, 3, 6 + (i % 2) * 3, 0xff141d28);
                 line(x - 12, y - 6, x - 18, y + 8 + sway, 0xff1a2430);
                 line(x + 12, y - 6, x + 18, y + 8 - sway, 0xff1a2430);
+                // Soul flame, reaching hands and fresh tears.
+                int flame = (int) (Math.sin(monster.pulse * 2) * 2);
+                rect(x - 2, y - 34 - flame, 4, 6, 0xff6ad2ff);
+                dot(x, y - 36 - flame, 0xffd8f4ff);
+                if (monster.alert) {
+                    line(x - 12, y - 2, x - 20, y - 8 + sway, 0xff232f3d);
+                    line(x + 12, y - 2, x + 20, y - 8 - sway, 0xff232f3d);
+                    dot(x - 21, y - 9 + sway, 0xff9fe8ff);
+                    dot(x + 21, y - 9 - sway, 0xff9fe8ff);
+                }
+                for (int i = 0; i < 2; i++) {
+                    int ty2 = (int) ((SystemClock.uptimeMillis() / 150 + i * 4) % 8);
+                    rect(x - 5 + i * 8, y - 12 + ty2, 1, 3, 0xff9fe8ff);
+                }
                 break;
             }
             default:
@@ -1094,10 +1328,16 @@ public class GameView extends View {
         rect(x + 8, y, 2, 5, 0xffb18a50);
         rect(x + 5, y + 4, 4, 4, 0xff4a4133);
 
+        boolean blink = (SystemClock.uptimeMillis() / 2600) % 5 == 0;
         rect(x - 7, y - 11, 5, 5, 0xff211b17);
         rect(x + 1, y - 11, 5, 5, 0xff211b17);
-        rect(x - 6, y - 10, 2, 2, 0xffffffff);
-        rect(x + 2, y - 10, 2, 2, 0xffffffff);
+        if (blink) {
+            rect(x - 6, y - 9, 3, 1, 0xffffffff);
+            rect(x + 2, y - 9, 3, 1, 0xffffffff);
+        } else {
+            rect(x - 6, y - 10, 2, 2, 0xffffffff);
+            rect(x + 2, y - 10, 2, 2, 0xffffffff);
+        }
         dot(x - 3, y - 7, 0xff6b4324);
         dot(x + 4, y - 7, 0xff6b4324);
         rect(x - 7, y - 14, 5, 2, 0xff8e541d);
@@ -1108,6 +1348,17 @@ public class GameView extends View {
         dot(x - 4, y + 5, 0xffa56b20);
         dot(x + 3, y + 2, 0xffa56b20);
         if ((animFrame & 1) == 0) dot(x - 8, y - 15, 0xfffff2a1);
+        // Swinging arms while walking.
+        int armSwing = (int) (Math.sin(stepTime * 1.8f) * 2);
+        rect(x - 16, y - 4 + armSwing, 3, 6, 0xffe8ad25);
+        rect(x + 11, y - 5 - armSwing, 3, 6, 0xffffcf35);
+        // Flashlight in the right hand.
+        if (lamp && battery > 0) {
+            rect(x + 13, y - 3 - armSwing, 6, 3, 0xff59645a);
+            dot(x + 19, y - 2 - armSwing, 0xfffff0a0);
+        }
+        // Sweat drop when the monster is near.
+        if (monster.alert) dot(x + 8, y - 16 + (int) ((SystemClock.uptimeMillis() / 150) % 4), 0xff9fe8ff);
     }
 
     private void drawAmbientFx(long now) {
@@ -1293,10 +1544,18 @@ public class GameView extends View {
 
         inventorySlot(103, 80, level.itemName, hasItem, "ПРЕДМЕТ УРОВНЯ");
         inventorySlot(103, 106, "МЕХАНИЗМ", puzzleSolved,
-                puzzle.isCode() ? "КОДОВЫЙ ЗАМОК" : puzzle.isValves() ? "ВЕНТИЛИ" : "ПОСЛЕДОВАТЕЛЬНОСТЬ");
+                puzzle.isCode() ? "КОДОВЫЙ ЗАМОК" : puzzle.isValves() ? "ВЕНТИЛИ" : puzzle.isWires() ? "СОЕДИНЕНИЕ ПРОВОДОВ" : "ПОСЛЕДОВАТЕЛЬНОСТЬ");
         inventorySlot(103, 132, "ЗАПИСКИ: " + notes, true, "ПОДСКАЗКИ УРОВНЯ");
         inventorySlot(103, 158, "БАТАРЕЯ x" + batteries, batteries > 0, "НАЖМИ — ЗАРЯДИТЬ ФОНАРЬ");
         inventorySlot(103, 184, "ФАКЕЛ x" + flares, flares > 0, "НАЖМИ — ОТВЛЕЧЬ МОНСТРА");
+        if (batteries > 0) {
+            rect(110, 162, 10, 5, 0xffa4c96b);
+            rect(120, 163, 2, 3, 0xffa4c96b);
+        }
+        if (flares > 0) {
+            rect(110, 188, 3, 8, 0xff815019);
+            dot(112, 186, 0xffff5a2f);
+        }
         rect(100, 214, 280, 1, 0xff52604e);
         text("НАЖМИ X ИЛИ КНОПКУ СУМКА, ЧТОБЫ ЗАКРЫТЬ", 104, 231, 7, 0xffd5d9bd);
     }
@@ -1329,6 +1588,7 @@ public class GameView extends View {
                 int cx = 167 + i * 40;
                 smallButton(cx, 76, 26, 16, "+", i);
                 box(cx, 96, 26, 26, 0xff1c2822, level.wallColor(3));
+                rect(cx + 2, 98, 22, 2, 0xff3c4a40);
                 text(String.valueOf(puzzle.entry[i]), cx + 9, 115, 14, 0xffffedc9);
                 smallButton(cx, 126, 26, 16, "-", 4 + i);
             }
@@ -1344,10 +1604,16 @@ public class GameView extends View {
                 fill(0xff101914);
                 g.drawCircle(cx, 110, 13, p);
                 text(String.valueOf(puzzle.valves[i]), cx - 4, 116, 12, 0xffffedc9);
+                for (int s = 0; s < 4; s++) {
+                    double a = puzzle.valves[i] * Math.PI / 2 + s * Math.PI / 2;
+                    line(cx, 110, cx + (int) (Math.cos(a) * 12), 110 + (int) (Math.sin(a) * 12), level.accent);
+                }
+                rect(cx - 14, 162, 28, 4, 0xff101914);
+                rect(cx - 14, 162, 7 * puzzle.valves[i], 4, level.accent);
                 smallButton(cx - 18, 140, 36, 20, "+", i);
             }
             text("КАЖДЫЙ + ЦИКЛИТ ДАВЛЕНИЕ 0-1-2-3", 118, 176, 6, 0xffa9b29c);
-        } else {
+        } else if (puzzle.isSimon()) {
             text("ПОСЛЕДОВАТЕЛЬНОСТЬ", 132, 50, 11, 0xfff0e8c9);
             text(puzzle.simonStatus(), 140, 68, 8,
                     puzzle.awaitingInput() ? 0xffa9d987 : 0xffffd36a);
@@ -1355,12 +1621,32 @@ public class GameView extends View {
             for (int i = 0; i < 4; i++) {
                 int tx = 180 + (i % 2) * 60, ty = 84 + (i / 2) * 44;
                 boolean on = lit == i;
-                rect(tx, ty, 44, 34, on ? level.accent : 0xff1c2822);
+                int[] tileColors = {0xffd25a4a, 0xff5aa0d2, 0xff7ac85a, 0xffd2a04a};
+                if (on) {
+                    fill(0x33ffffff);
+                    g.drawCircle(tx + 22, ty + 17, 26 + (int) (Math.sin(now / 90.0) * 3), p);
+                }
+                rect(tx, ty, 44, 34, on ? tileColors[i] : 0xff1c2822);
                 rect(tx + 2, ty + 2, 40, 30, on ? 0xfffff0c0 : 0xff2c3a32);
+                rect(tx + 2, ty + 2, 40, 2, on ? 0xffffffff : 0xff3c4a40);
                 text(String.valueOf(i + 1), tx + 18, ty + 22, 12,
                         on ? 0xff101914 : 0xff8b9584);
             }
             text("НАЖМИ ПЛИТКИ В ТОМ ЖЕ ПОРЯДКЕ", 118, 176, 6, 0xffa9b29c);
+        } else {
+            text("СОЕДИНИ ПРОВОДА", 168, 50, 11, 0xfff0e8c9);
+            text("СЛЕВА, ПОТОМ СПРАВА ОДНОГО ЦВЕТА", 110, 66, 6, 0xffa9b29c);
+            int[] wireColors = {0xffd25a4a, 0xff5aa0d2, 0xff7ac85a, 0xffd2a04a};
+            for (int i = 0; i < 4; i++) {
+                int wy = 80 + i * 24;
+                boolean sel = puzzle.selectedWire == i;
+                rect(110, wy, 50, 18, sel ? 0xfff0e8c9 : 0xff1c2822);
+                rect(112, wy + 2, 46, 14, puzzle.linkedLeft[i] ? 0xff39483f : wireColors[i]);
+                rect(320, wy, 50, 18, 0xff1c2822);
+                rect(322, wy + 2, 46, 14, puzzle.linkedRight[i] ? 0xff39483f : wireColors[puzzle.rightColors[i]]);
+                if (puzzle.linkedLeft[i]) line(160, wy + 9, 320, wy + 9, wireColors[i]);
+            }
+            text("СОЕДИНЕНО: " + puzzle.linkedCount() + "/4", 200, 180, 7, 0xffa9b29c);
         }
 
         bigButton(150, 190, 330, 212, "ЗАКРЫТЬ (X)", Puzzle.BTN_CLOSE);
@@ -1399,6 +1685,12 @@ public class GameView extends View {
                 int tx = 180 + (i % 2) * 60, ty = 84 + (i / 2) * 44;
                 if (hit(x, y, tx, ty, tx + 44, ty + 34)) return i;
             }
+        } else if (puzzle.isWires()) {
+            for (int i = 0; i < 4; i++) {
+                int wy = 80 + i * 24;
+                if (hit(x, y, 110, wy, 160, wy + 18)) return i;
+                if (hit(x, y, 320, wy, 370, wy + 18)) return 4 + i;
+            }
         }
         if (hit(x, y, 150, 190, 330, 212)) return Puzzle.BTN_CLOSE;
         return -1;
@@ -1431,6 +1723,7 @@ public class GameView extends View {
             }
             case ST_DEAD: {
                 rect(0, 0, 480, 270, 0xe9000000);
+                drawBigSkull(226, 36);
                 textShadow("ТЕБЯ НАШЛИ", 177, 100, 20, 0xffd94c42);
                 text("УРОВЕНЬ " + (levelIndex + 1) + ": " + level.name,
                         150, 122, 8, 0xffd7d1b8);
@@ -1443,6 +1736,11 @@ public class GameView extends View {
             case ST_LEVEL_DONE: {
                 rect(0, 0, 480, 270, 0xe0000000);
                 textShadow("УРОВЕНЬ " + (levelIndex + 1) + " ПРОЙДЕН", 110, 92, 18, 0xffa9d987);
+                for (int i = 0; i < 8; i++) {
+                    int sx = 80 + (i * 47) % 320;
+                    int sy = 220 - (int) ((now / 50 + i * 19) % 140);
+                    dot(sx, sy, level.accent);
+                }
                 text(level.name, 200, 116, 12, 0xfff0edcf);
                 int secs = (int) levelTime;
                 text("ВРЕМЯ: " + secs / 60 + ":" + (secs % 60 < 10 ? "0" : "") + secs % 60,
@@ -1459,6 +1757,11 @@ public class GameView extends View {
             case ST_WON: {
                 rect(0, 0, 480, 270, 0xe8000000);
                 textShadow("ТЫ ВЫБРАЛСЯ ИЗ ЗДАНИЯ!", 96, 92, 17, 0xffa9d987);
+                for (int i = 0; i < 12; i++) {
+                    int sx = 60 + (i * 37) % 360;
+                    int sy = 230 - (int) ((now / 40 + i * 17) % 180);
+                    dot(sx, sy, 0xffa9d9a1);
+                }
                 text("ИГРА ПРОЙДЕНА", 180, 118, 12, 0xfff0edcf);
                 text("ВСЕ " + levels.length + " БИОМА ПРОЙДЕНЫ. ЗАПИСОК: " + notes,
                         96, 142, 8, 0xffc0c7ad);
@@ -2010,12 +2313,12 @@ public class GameView extends View {
                             "ЛАБОРАТОРИЯ", "НОЧНАЯ СМЕНА 04",
                             "СПОРЫ В ВОЗДУХЕ. ТУТ ОН БЫСТРЕЕ. НУЖНА КАРТА ДОСТУПА.",
                             "КАРТА ДОСТУПА",
-                            "ПОСЛЕДОВАТЕЛЬНОСТЬ НА ПАНЕЛИ ДОСТУПА",
+                            "СОЕДИНИ ОДНОЦВЕТНЫЕ ПРОВОДА НА ПАНЕЛИ",
                             new int[]{0x2c3a33, 0x26332d, 0x33443a, 0x2a3831},
                             new int[]{0x3b5044, 0x46604f, 0x32463b, 0x537059},
                             0xff6ad2a0, 3, 0xe9,
                             3, 46f,
-                            Puzzle.TYPE_SIMON, "", new int[]{0, 0, 0},
+                            Puzzle.TYPE_WIRES, "", new int[]{0, 0, 0},
                             new int[]{380, 188}, new int[]{260, 160}, new int[]{200, 140},
                             new int[]{430, 90}, 3),
                     new LevelData(
@@ -2260,6 +2563,7 @@ public class GameView extends View {
         public static final int TYPE_CODE = 1;
         public static final int TYPE_VALVES = 2;
         public static final int TYPE_SIMON = 3;
+        public static final int TYPE_WIRES = 4;
 
         public static final int BTN_ENTER = 8;
         public static final int BTN_CLOSE = 9;
@@ -2278,6 +2582,11 @@ public class GameView extends View {
         private final int[] target;
 
         // Simon state.
+        public int[] rightColors = new int[4];
+        public boolean[] linkedLeft = new boolean[4];
+        public boolean[] linkedRight = new boolean[4];
+        public int selectedWire = -1;
+
         private int[] sequence;
         private boolean showing = false;
         private long phaseAt = 0;
@@ -2293,6 +2602,22 @@ public class GameView extends View {
                 sequence = new int[4];
                 for (int i = 0; i < sequence.length; i++) {
                     sequence[i] = rng.nextInt(4);
+                }
+            }
+            if (type == TYPE_WIRES) {
+                rightColors = new int[]{0, 1, 2, 3};
+                for (int i = 3; i > 0; i--) {
+                    int j = rng.nextInt(i + 1);
+                    int tmp = rightColors[i];
+                    rightColors[i] = rightColors[j];
+                    rightColors[j] = tmp;
+                }
+                boolean same = true;
+                for (int i = 0; i < 4; i++) if (rightColors[i] != i) same = false;
+                if (same) {
+                    int tmp = rightColors[0];
+                    rightColors[0] = rightColors[1];
+                    rightColors[1] = tmp;
                 }
             }
         }
@@ -2316,6 +2641,16 @@ public class GameView extends View {
 
         public boolean isSimon() {
             return type == TYPE_SIMON;
+        }
+
+        public boolean isWires() {
+            return type == TYPE_WIRES;
+        }
+
+        public int linkedCount() {
+            int n = 0;
+            for (boolean b : linkedLeft) if (b) n++;
+            return n;
         }
 
         public int codeDigit(int i) {
@@ -2376,6 +2711,8 @@ public class GameView extends View {
                     return tapValves(button);
                 case TYPE_SIMON:
                     return tapSimon(button, now);
+                case TYPE_WIRES:
+                    return tapWires(button);
                 default:
                     return false;
             }
@@ -2415,6 +2752,30 @@ public class GameView extends View {
                 solved = true;
                 active = false;
                 return true;
+            }
+            return false;
+        }
+
+        private boolean tapWires(int button) {
+            if (button >= 0 && button < 4) {
+                if (!linkedLeft[button]) selectedWire = button;
+                return false;
+            }
+            if (button >= 4 && button < 8) {
+                int j = button - 4;
+                if (selectedWire < 0 || linkedRight[j]) return false;
+                if (rightColors[j] == selectedWire) {
+                    linkedLeft[selectedWire] = true;
+                    linkedRight[j] = true;
+                    selectedWire = -1;
+                    if (linkedCount() < 4) return false;
+                    solved = true;
+                    active = false;
+                    return true;
+                }
+                mistakes++;
+                selectedWire = -1;
+                return false;
             }
             return false;
         }
