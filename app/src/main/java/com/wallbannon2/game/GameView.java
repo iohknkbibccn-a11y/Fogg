@@ -63,6 +63,7 @@ public class GameView extends View {
     // World objects.
     private Monster monster;
     private Puzzle puzzle;
+    private long lastMonsterSpeechAt;
     private boolean usePixelMonsterModels = true;
     private boolean usePixelPlayerModel = true;
     private boolean usePixelItemModels = true;
@@ -211,6 +212,7 @@ public class GameView extends View {
         lightningAt = 0;
         levelTime = 0;
         monster = new Monster(level, 7219 + index * 131);
+        lastMonsterSpeechAt = 0;
         long puzzleSeed = SystemClock.uptimeMillis() * 31L
                 + new Random().nextLong() + index * 7919L;
         puzzle = new Puzzle(level, puzzleSeed);
@@ -345,6 +347,10 @@ public class GameView extends View {
                 && monster.distanceTo(px, py) < 172;
         boolean caught = monster.update(dt, now, px, py, noise, lit, hiding || bag
                 || (puzzle != null && puzzle.active));
+        if (monster.speechStartedAt > 0 && monster.speechStartedAt != lastMonsterSpeechAt) {
+            lastMonsterSpeechAt = monster.speechStartedAt;
+            audio.monsterVoice(monster.getKind());
+        }
         if (caught) hurt(now);
         if (monster.alert && !wasAlert) {
             audio.alert();
@@ -433,6 +439,7 @@ public class GameView extends View {
     private void hurt(long now) {
         if (now < invulnUntil || state != ST_PLAY) return;
         health--;
+        monster.startAttack(now);
         hurtFlash = now + 450;
         invulnUntil = now + 1600;
         audio.sting(0.7f);
@@ -2405,9 +2412,11 @@ public class GameView extends View {
         if (monster == null) return;
         if (!usePixelMonsterModels) {
             drawMonsterProcedural(now);
+            drawMonsterAttackFx(now);
             return;
         }
         drawPixelMonsterModel(now);
+        drawMonsterAttackFx(now);
         drawMonsterPixelEffects(now);
     }
 
@@ -2429,6 +2438,29 @@ public class GameView extends View {
                 int start = col;
                 while (col < source.length() && source.charAt(col) == c) col++;
                 rect(x + start, y + row, col - start, 1, palette[index]);
+            }
+        }
+    }
+
+    private void drawPixelSpriteFlipped(String[] rows, int x, int y, int[] palette) {
+        for (int row = 0; row < rows.length; row++) {
+            String source = rows[row];
+            int col = 0;
+            while (col < source.length()) {
+                char c = source.charAt(col);
+                if (c == '.' || c == ' ') {
+                    col++;
+                    continue;
+                }
+                int index = c - 'a';
+                if (index < 0 || index >= palette.length) {
+                    col++;
+                    continue;
+                }
+                int start = col;
+                while (col < source.length() && source.charAt(col) == c) col++;
+                int destination = source.length() - col;
+                rect(x + destination, y + row, col - start, 1, palette[index]);
             }
         }
     }
@@ -2482,20 +2514,304 @@ public class GameView extends View {
 
     private void drawPixelMonsterModel(long now) {
         int kind = Math.max(0, Math.min(MONSTER_SPRITES.length - 1, monster.getKind()));
-        int phase = ((int) (monster.pulse * 2) % 4 + 4) % 4;
-        int frame = (monster.alert ? 4 : 0) + phase;
+        int frame = monster.getRenderFrame(now);
         String[] rows = MONSTER_SPRITES[kind][frame];
-        int ox = Math.round(monster.x) - 24;
-        int oy = Math.round(monster.y) - 40;
+        float attack = monster.getAttackProgress(now);
+        int direction = px < monster.x ? -1 : 1;
+        int lunge = (int) (Math.sin(attack * Math.PI) * 15);
+        int pace = kind == 3 ? 5 : kind == 7 ? 2 : kind == 6 ? 3 : kind == 1 ? 4 : 3;
+        int walkBob = monster.moving
+                ? (int) (Math.sin(monster.walkPhase * pace) * 2)
+                : (int) (Math.sin(monster.pulse) * 1);
+        int attackLift = (int) (Math.sin(attack * Math.PI) * 5);
+        int ox = Math.round(monster.x) - 24 + direction * lunge;
+        int oy = Math.round(monster.y) - 40 + walkBob - attackLift;
         rect(Math.round(monster.x) - 19, Math.round(monster.y) + 13, 39, 5, 0x99000000);
         if (monster.alert) {
             fill(0x22ff4a3a);
             g.drawCircle(Math.round(monster.x), Math.round(monster.y) - 8, 28, p);
         }
-        drawPixelSprite(rows, ox, oy, MONSTER_PALETTES[kind]);
+        if (monster.facing < 0) {
+            drawPixelSpriteFlipped(rows, ox, oy, MONSTER_PALETTES[kind]);
+        } else {
+            drawPixelSprite(rows, ox, oy, MONSTER_PALETTES[kind]);
+        }
+        drawMonsterDetailOverlay(now, ox, oy, frame);
         if ((now / 180) % 2 == 0) {
             dot(Math.round(monster.x) - 12, Math.round(monster.y) - 4, 0xff8a332b);
             dot(Math.round(monster.x) + 12, Math.round(monster.y) - 3, 0xff8a332b);
+        }
+    }
+
+    private void drawMonsterDetailOverlay(long now, int ox, int oy, int frame) {
+        int x = ox + 24, y = oy + 24;
+        int kind = monster.getKind();
+        int step = frame % 4;
+        int dir = monster.facing < 0 ? -1 : 1;
+        int glow = monster.alert ? 0xffff5a4a : 0xffd2ad55;
+        switch (kind) {
+            case 0: {
+                line(x - 9, y - 17, x - 3, y - 10, 0xff5a6a5a);
+                line(x + 8, y - 16, x + 3, y - 8, 0xff5a6a5a);
+                rect(x - 7, y - 14, 3, 2, glow);
+                rect(x + 4, y - 14, 3, 2, glow);
+                dot(x - 6, y - 14, 0xffffe0c0);
+                dot(x + 5, y - 14, 0xffffe0c0);
+                for (int i = 0; i < 5; i++) {
+                    rect(x - 5 + i * 3, y - 5, 1, 3, 0xffd6c8a8);
+                    rect(x - 4 + i * 3, y - 1, 1, 2, 0xffb8a88a);
+                }
+                int finger = (step % 2) * 2;
+                for (int i = 0; i < 3; i++) {
+                    line(x - 17, y + 4 + i * 3, x - 23 - finger, y + 11 + i * 2,
+                            0xff4b5144);
+                    line(x + 17, y + 4 + i * 3, x + 23 + finger, y + 11 + i * 2,
+                            0xff555a48);
+                }
+                int drip = (int) ((now / 120) % 6);
+                rect(x, y - 4 + drip, 1, 3, 0xff8c3328);
+                for (int i = 0; i < 4; i++) {
+                    line(x - 7, y + 3 + i * 2, x + 7, y + 3 + i * 2, 0xff242d28);
+                }
+                break;
+            }
+            case 1: {
+                for (int i = 0; i < 4; i++) {
+                    int yy = y + 1 + i * 3;
+                    int kick = (step + i) % 2 * 3;
+                    line(x - 11, yy, x - 20 - kick, yy + 8, 0xff8c8b76);
+                    line(x + 11, yy, x + 20 + kick, yy + 8, 0xff8c8b76);
+                    dot(x - 20 - kick, yy + 8, 0xffddd0a9);
+                    dot(x + 20 + kick, yy + 8, 0xffddd0a9);
+                }
+                int sac = (int) (Math.sin(monster.pulse * 2) * 2);
+                rect(x - 4, y + 3 - sac, 9, 6 + sac, 0xff9a8f70);
+                dot(x - 1, y + 5, 0xff6e3b34);
+                line(x - 7, y - 12, x - 12, y - 18 - step, 0xff8d8975);
+                line(x + 7, y - 12, x + 12, y - 18 + step, 0xff8d8975);
+                rect(x - 6, y - 14, 3, 2, glow);
+                rect(x + 3, y - 14, 3, 2, glow);
+                for (int i = 0; i < 5; i++) rect(x - 4 + i * 2, y - 7, 1, 3, 0xffddd0a9);
+                int slime = (int) ((now / 100) % 5);
+                rect(x - 13, y + 5 + slime, 1, 3, 0xffc1b99b);
+                break;
+            }
+            case 2: {
+                for (int i = 0; i < 6; i++) {
+                    int ex = x - 12 + (i * 7) % 25;
+                    int ey = y - 15 + (i * 5) % 19;
+                    boolean blink = (now / 350 + i * 3) % 7 != 0;
+                    if (blink) {
+                        rect(ex, ey, 3, 2, i % 2 == 0 ? glow : 0xff6ad2ff);
+                        dot(ex + 1, ey, 0xffffffff);
+                    }
+                }
+                for (int i = 0; i < 5; i++) {
+                    int wave = (int) (Math.sin(now / 300.0 + i * 2) * 3);
+                    line(x - 12 + i * 6, y + 8, x - 15 + i * 7 + wave, y + 21,
+                            0xff202824);
+                    dot(x - 15 + i * 7 + wave, y + 21, 0xff8a332b);
+                }
+                rect(x - 5, y - 4, 11, 4, 0xff060908);
+                for (int i = 0; i < 5; i++) rect(x - 4 + i * 2, y - 4, 1, 2, 0xffc4b99a);
+                if (monster.alert) {
+                    fill(0x33ff4438);
+                    g.drawCircle(x, y - 8, 18, p);
+                }
+                break;
+            }
+            case 3: {
+                int run = step % 2 == 0 ? 3 : -3;
+                for (int i = 0; i < 4; i++) {
+                    int lx = x - 12 + i * 8;
+                    line(lx, y + 7, lx - run + i * 2, y + 19, 0xff1a1210);
+                    line(lx + 1, y + 7, lx - run + i * 2 + 1, y + 18, 0xff4a3a30);
+                }
+                for (int i = 0; i < 5; i++) {
+                    line(x - 10 + i * 5, y - 8, x - 8 + i * 5, y - 15, 0xff4a3a30);
+                }
+                rect(x - 19 * dir, y - 12, 8, 5, 0xff120c0a);
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 18 * dir + i * 3 * dir, y - 12, 1, 3, 0xffddd0a9);
+                    rect(x - 18 * dir + i * 3 * dir, y - 7, 1, 3, 0xffddd0a9);
+                }
+                for (int i = 0; i < 3; i++) line(x - 6 + i * 5, y - 2, x - 6 + i * 5, y + 4,
+                        0xff8c3328);
+                line(x + 15 * dir, y - 2, x + 24 * dir, y - 10 + step, 0xff2e211b);
+                break;
+            }
+            case 4: {
+                for (int i = 0; i < 4; i++) {
+                    int ty = y - 13 + (int) ((now / 120 + i * 7) % 19);
+                    rect(x - 7 + i * 5, ty, 1, 4, 0xff9fe8ff);
+                }
+                int flame = (int) (Math.sin(monster.pulse * 2) * 2);
+                rect(x - 2, y - 27 - flame, 4, 7, 0xff6ad2ff);
+                dot(x, y - 29 - flame, 0xffd8f4ff);
+                for (int i = 0; i < 2; i++) {
+                    int hx = x - 17 + i * 34;
+                    int hy = y + 5 + (int) (Math.sin(monster.pulse + i * 3) * 2);
+                    line(hx, hy, hx + (i == 0 ? -5 : 5), hy + 7, 0xff232f3d);
+                    for (int f = 0; f < 3; f++) {
+                        line(hx + (i == 0 ? -5 : 5), hy + 7,
+                                hx + (i == 0 ? -9 : 9) + f * 2, hy + 12, 0xff9fe8ff);
+                    }
+                }
+                for (int i = 0; i < 4; i++) line(x - 7 + i * 4, y + 2, x - 7 + i * 4, y + 9,
+                        0xff141d28);
+                fill(0x334ad2ff);
+                g.drawCircle(x - 6, y - 13, 4, p);
+                g.drawCircle(x + 6, y - 13, 4, p);
+                break;
+            }
+            case 5: {
+                for (int i = 0; i < 8; i++) {
+                    int sx = x - 17 + (i * 11) % 35;
+                    int sy = y - 18 + (i * 5) % 13;
+                    dot(sx, sy, i % 2 == 0 ? 0xffd8f4b0 : 0xff385444);
+                }
+                for (int i = 0; i < 6; i++) {
+                    int wave = (int) (Math.sin(monster.pulse + i) * 3);
+                    line(x - 15 + i * 6, y + 7, x - 18 + i * 7 + wave, y + 20,
+                            0xff54734f);
+                }
+                int spore = (int) ((now / 130) % 20);
+                dot(x - 20 + spore, y - 25 - spore / 2, 0xffb4e88a);
+                dot(x + 17 - spore / 2, y - 20 - spore / 3, 0xff8ad26a);
+                rect(x - 5, y - 7, 4, 3, glow);
+                rect(x + 3, y - 7, 4, 3, glow);
+                for (int i = 0; i < 4; i++) rect(x - 3 + i * 2, y - 1, 1, 3, 0xffd8d0b8);
+                break;
+            }
+            case 6: {
+                line(x, y - 23, x + step - 1, y - 34, 0xff6a8a9a);
+                dot(x + step - 1, y - 35, 0xff6ad2e0);
+                rect(x - 10, y - 17, 21, 14, 0xff0b151d);
+                for (int i = 0; i < 3; i++) {
+                    rect(x - 7 + i * 6, y - 13, 4, 3, monster.alert ? 0xffff7a3c : 0xff6ad2e0);
+                    dot(x - 6 + i * 6, y - 13, 0xffffffff);
+                }
+                int scan = y - 20 + (int) ((now / 45) % 35);
+                line(x - 13, scan, x + 13, scan, 0x556ad2e0);
+                for (int i = 0; i < 4; i++) {
+                    line(x - 10 + i * 7, y - 2, x - 13 + i * 8, y + 17, 0xff1b2a34);
+                    dot(x - 13 + i * 8, y + 17, 0xff6ad2e0);
+                }
+                for (int i = 0; i < 3; i++) {
+                    int gx = x - 15 + (i * 13 + (int) (now / 70)) % 31;
+                    rect(gx, y - 20 + i * 8, 9, 1, 0x886ad2e0);
+                }
+                if (monster.alert) {
+                    line(x - 15, y - 5, x + 15, y + 9, 0xffd8f4ff);
+                    line(x - 15, y + 9, x + 15, y - 5, 0xff6ad2e0);
+                }
+                break;
+            }
+            default: {
+                for (int i = 0; i < 4; i++) {
+                    rect(x - 13 + i * 8, y - 15, 5, 3, 0xff684238);
+                    dot(x - 11 + i * 8, y - 14, 0xffa06a48);
+                }
+                line(x - 11, y - 22, x - 21, y - 32, 0xff8a5c48);
+                line(x + 11, y - 22, x + 21, y - 32, 0xff8a5c48);
+                rect(x - 7, y - 5, 15, 12, 0xff160e0c);
+                rect(x - 4, y - 2 + (int) (Math.sin(now / 150.0) * 2), 9, 7, 0xffff7a3c);
+                dot(x, y, 0xffffd36a);
+                for (int i = 0; i < 5; i++) {
+                    line(x - 20 + i * 10, y - 13, x - 17 + i * 9, y + 15, 0xff6a5a48);
+                    dot(x - 17 + i * 9, y + 15, 0xffa08a68);
+                }
+                for (int i = 0; i < 5; i++) {
+                    rect(x - 5 + i * 3, y - 17, 1, 3, 0xffd8d0b8);
+                    rect(x - 5 + i * 3, y - 11, 1, 3, 0xffd8d0b8);
+                }
+                if (monster.alert) {
+                    fill(0x33ff5a2f);
+                    g.drawCircle(x, y, 27, p);
+                }
+                break;
+            }
+        }
+    }
+
+    private void drawMonsterAttackFx(long now) {
+        if (!monster.isAttacking(now)) return;
+        float t = monster.getAttackProgress(now);
+        int x = Math.round(monster.x), y = Math.round(monster.y);
+        int direction = px < monster.x ? -1 : 1;
+        int reach = 10 + (int) (Math.sin(t * Math.PI) * 25);
+        int hx = x + direction * reach, hy = y - 8;
+        int[] colors = {0xff8c3328, 0xffc1b99b, 0xff9a7ad2, 0xffddd0a9,
+                0xff9fe8ff, 0xff8ad26a, 0xff6ad2e0, 0xffff7a3c};
+        int color = colors[Math.max(0, Math.min(7, monster.getKind()))];
+        switch (monster.getKind()) {
+            case 0:
+                for (int i = 0; i < 3; i++) {
+                    line(hx - direction * 8, hy - 8 + i * 5,
+                            hx + direction * 10, hy + 5 + i * 3, color);
+                }
+                for (int i = 0; i < 4; i++) rect(hx + i * 3, hy - 3, 1, 4, 0xffd6c8a8);
+                break;
+            case 1:
+                line(hx - direction * 10, hy - 7, hx, hy + 5, color);
+                line(hx + direction * 10, hy - 7, hx, hy + 5, color);
+                for (int i = 0; i < 4; i++) {
+                    rect(hx - 5 + i * 3, hy, 1, 4, 0xffddd0a9);
+                }
+                break;
+            case 2:
+                for (int i = 0; i < 4; i++) {
+                    line(x, y - 12, hx + (i - 2) * 5, hy + 8, color);
+                }
+                fill(0x449a7ad2);
+                g.drawCircle(hx, hy, 10, p);
+                break;
+            case 3:
+                rect(hx - 7, hy - 4, 15, 8, 0xff120c0a);
+                for (int i = 0; i < 5; i++) {
+                    rect(hx - 6 + i * 3, hy - 4, 1, 3, 0xffddd0a9);
+                    rect(hx - 6 + i * 3, hy + 2, 1, 3, 0xffddd0a9);
+                }
+                break;
+            case 4:
+                for (int i = 0; i < 3; i++) {
+                    line(hx - 8 + i * 7, hy - 10, hx - 4 + i * 6, hy + 10, color);
+                }
+                fill(0x339fe8ff);
+                g.drawCircle(hx, hy, 13, p);
+                break;
+            case 5:
+                for (int i = 0; i < 5; i++) {
+                    line(x - 12 + i * 6, y - 4, hx + (i - 2) * 4, hy + 7, color);
+                }
+                for (int i = 0; i < 4; i++) dot(hx - 6 + i * 4, hy, 0xffd8f4b0);
+                break;
+            case 6:
+                line(hx - 12, hy - 8, hx + 12, hy + 8, color);
+                line(hx - 12, hy + 8, hx + 12, hy - 8, color);
+                for (int i = 0; i < 4; i++) {
+                    rect(hx - 9 + i * 6, hy - 2, 3, 4, 0xffd8f4ff);
+                }
+                break;
+            default:
+                rect(hx - 12, hy - 8, 25, 16, 0xff241816);
+                for (int i = 0; i < 5; i++) {
+                    rect(hx - 10 + i * 5, hy - 8, 2, 5, 0xffd8d0b8);
+                    rect(hx - 10 + i * 5, hy + 4, 2, 5, 0xffd8d0b8);
+                }
+                fill(0x55ff7a3c);
+                g.drawCircle(hx, hy, 17, p);
+                break;
+        }
+        if (t > 0.2f && t < 0.85f) {
+            int ix = Math.round(px), iy = Math.round(py);
+            fill(0x33ff3030);
+            g.drawCircle(ix, iy, 8 + (int) (Math.sin(t * Math.PI) * 8), p);
+            for (int i = 0; i < 5; i++) {
+                double a = i * Math.PI / 2.5 + t * 4;
+                line(ix, iy, ix + (int) (Math.cos(a) * 18),
+                        iy + (int) (Math.sin(a) * 18), color);
+            }
         }
     }
 
@@ -2536,6 +2852,14 @@ public class GameView extends View {
             textShadow("?", x - 2, y - 43, 10, 0xffffd36a);
         } else if (monster.state == 2) {
             textShadow("!", x - 2, y - 43, 10, 0xffff5948);
+        }
+        if (monster.isSpeaking(now)) {
+            int bx = (int) clamp(x - 48, 22, 360);
+            int by = Math.max(24, y - 70);
+            rect(bx, by, 104, 15, 0xe8080f0c);
+            rect(bx, by, 104, 1, level.accent);
+            text(monster.speechText, bx + 4, by + 11, 6, 0xfff0e8c9);
+            line(bx + 48, by + 15, x, y - 45, level.accent);
         }
     }
 
@@ -3247,7 +3571,16 @@ public class GameView extends View {
             rect(54, 22, 372, 1, level.accent);
             textShadow(notice, 61, 40, 8, 0xffffedc9);
         }
+        drawCodeHint();
         drawRadar(now);
+    }
+
+    private void drawCodeHint() {
+        if (state != ST_PLAY || bag || paused || puzzle == null || !noteFound
+                || !puzzle.isCode()) return;
+        rect(192, 22, 176, 14, 0xe8080f0c);
+        rect(192, 22, 176, 1, level.accent);
+        textShadow("КОД: " + puzzle.codeText(), 200, 33, 8, 0xffffedc9);
     }
 
     private void actionButton(int x, int y, int r, int b, String label, boolean active) {
@@ -10040,6 +10373,16 @@ public class GameView extends View {
         public boolean alert;
         public float pulse, breath;
         public int state; // 0 wander, 1 investigate, 2 chase, 3 search
+        public float walkPhase;
+        public boolean moving;
+        public int facing = -1;
+        public long attackStartedAt;
+        public long attackUntil;
+        public long speechStartedAt;
+        public long speechUntil;
+        public int speechSerial;
+        public String speechText = "";
+        private long nextSpeechAt;
 
         private static final int WANDER = 0, INVESTIGATE = 1, CHASE = 2, SEARCH = 3;
 
@@ -10060,6 +10403,16 @@ public class GameView extends View {
         private long stuckAt;
         private static final int CELL = 16, COLS = 30, ROWS = 17;
         private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        private static final String[][] SPEECH_LINES = {
+                {"КРР... ШШШ", "БЛБ... НЕ-НЕ", "СКР... ТИК", "ГРР... КДА"},
+                {"ЧИТ-ЧИТ... БЛБ", "ХРЮ... КДА", "СКРЕ... ШШ", "БУ-БУ... ГР"},
+                {"ВВВ... ГДЕ", "МММ... ТИХО", "ШКР... ОНО", "БЛБ... НЕ-НЕ"},
+                {"ГАВ... ХРР", "РРР... БЕГИ", "ЧАВ... ГРР", "СКВ... КДА"},
+                {"ВОО... ШШШ", "МММ... ПЛАЧ", "ВВВ... НЕ-НЕ", "ХИ... ГРР"},
+                {"БЛБ... СПОР", "ФФФ... ДЫШИ", "КРР... ГРИБ", "ШШ... НЕ-НЕ"},
+                {"ТИК... ТАК", "БИП... ОНО", "СКАН... ГДЕ", "БЛБ... 01"},
+                {"ГРР... БУМ", "РРР... КДА", "БОМ... ТИТ", "ГРР... НЕ-НЕ"}
+        };
 
         public Monster(LevelData level, long seed) {
             this.kind = level.monsterKind;
@@ -10111,6 +10464,54 @@ public class GameView extends View {
             return 14f;
         }
 
+        public int getRenderFrame(long now) {
+            if (isAttacking(now)) {
+                int attackFrame = (int) ((now - attackStartedAt) / 90) % 4;
+                if (attackFrame < 0) attackFrame = 0;
+                return 4 + attackFrame;
+            }
+            int phase;
+            if (moving) {
+                int pace = kind == 3 ? 5 : kind == 7 ? 2 : kind == 6 ? 3 : kind == 1 ? 4 : 3;
+                phase = (int) (walkPhase * pace);
+            } else {
+                phase = (int) (pulse * 1.5f);
+            }
+            phase = (phase % 4 + 4) % 4;
+            return (alert ? 4 : 0) + phase;
+        }
+
+        public boolean isAttacking(long now) {
+            return now < attackUntil;
+        }
+
+        public float getAttackProgress(long now) {
+            if (!isAttacking(now)) return 0f;
+            float progress = 1f - (attackUntil - now) / 450f;
+            return Math.max(0f, Math.min(1f, progress));
+        }
+
+        public void startAttack(long now) {
+            attackStartedAt = now;
+            attackUntil = now + 450;
+            moving = false;
+            if (!isSpeaking(now)) speak(now);
+        }
+
+        public void speak(long now) {
+            int speechKind = Math.max(0, Math.min(SPEECH_LINES.length - 1, kind));
+            String[] lines = SPEECH_LINES[speechKind];
+            speechText = lines[rng.nextInt(lines.length)];
+            speechStartedAt = now;
+            speechUntil = now + 1900;
+            speechSerial++;
+            nextSpeechAt = now + 3600 + rng.nextInt(2600);
+        }
+
+        public boolean isSpeaking(long now) {
+            return now < speechUntil && speechText.length() > 0;
+        }
+
         public float distanceTo(float px, float py) {
             return distTo(px, py);
         }
@@ -10135,8 +10536,12 @@ public class GameView extends View {
          */
         public boolean update(float dt, long now, float px, float py, float noise,
                               boolean lit, boolean hiding) {
+            moving = false;
             pulse += dt * 3;
             breath += dt * (alert ? 8f : 2.0f);
+            if (now >= nextSpeechAt && (state != WANDER || distanceTo(px, py) < 180)) {
+                speak(now);
+            }
 
             if (hiding) {
                 // Hiding breaks detection; the monster searches nearby then wanders.
@@ -10364,11 +10769,19 @@ public class GameView extends View {
         private void moveToward(float tx, float ty, float speed, float dt) {
             float gx = tx - x, gy = ty - y;
             float gd = (float) Math.sqrt(gx * gx + gy * gy);
+            float oldX = x, oldY = y;
             if (gd > 2) {
                 float nx = x + gx / gd * speed * dt;
                 float ny = y + gy / gd * speed * dt;
                 if (!blocked(nx, y, 7)) x = nx;
                 if (!blocked(x, ny, 7)) y = ny;
+            }
+            float movedX = x - oldX, movedY = y - oldY;
+            float moved = (float) Math.sqrt(movedX * movedX + movedY * movedY);
+            if (moved > 0.001f) {
+                moving = true;
+                walkPhase += moved;
+                if (Math.abs(gx) > 1f) facing = gx < 0 ? -1 : 1;
             }
         }
 
