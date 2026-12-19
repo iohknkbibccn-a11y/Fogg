@@ -1,11 +1,18 @@
-# WALLBANNON2 — один файл GameView.java
+# WALLBANNON2 — исходный код игры
 
-Полная версия игры в **одном файле**:
-`app/src/main/java/com/wallbannon2/game/GameView.java` (40000+ строк).
+Полная версия игры разбита на **9 Java-файлов** в пакете
+`com.wallbannon2.game`, суммарно 40 000+ строк.
 
-Просто замени им свой старый `GameView.java` с таким же путём и пакетом
-`com.wallbannon2.game`. Никаких других файлов не нужно — звук, уровни,
-монстры, спрайты и головоломки внутри него во вложенных классах.
+- `GameView.java` — основной класс игры и все игровые механики.
+- `HorrorBiomeArtA.java`, `HorrorBiomeArtB.java` — диорамы биомов.
+- `HorrorMonsterArtA.java`, `HorrorMonsterArtB.java` — скины монстров.
+- `HorrorWallArtA.java`, `HorrorWallArtB.java` — анимированные панели стен.
+- `HorrorArtRegistry.java`, `HorrorPalettes.java` — реестр и палитры спрайтов.
+
+Для Code Assistant скопируй **все 9 файлов** из каталога
+`app/src/main/java/com/wallbannon2/game/` в такой же каталог своего проекта.
+Пакет должен остаться `com.wallbannon2.game`. Файлы со спрайтами разбиты
+на части, поэтому каждый из них открывается в предпросмотре проще большого GameView.
 
 ## 14 биомов
 
