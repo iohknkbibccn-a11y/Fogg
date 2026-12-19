@@ -34,6 +34,7 @@ public class GameView extends View {
     private final Canvas g = new Canvas(frame);
     private final Paint p = new Paint();
     private final GameAudio audio = new GameAudio();
+    private final SaveManager saveManager;
 
     // Game states.
     private static final int ST_INTRO = 0, ST_PLAY = 1, ST_DEAD = 2,
@@ -47,6 +48,10 @@ public class GameView extends View {
     private LevelData level = levels[0];
     private float levelTime = 0;
     private int notes = 0;
+    private int bestiaryMask = 0;
+    private int photos = 0;
+    private boolean cameraMode = false;
+    private long nextPhotoAt = 0;
 
     // Player.
     private static final float PLAYER_RADIUS = 12;
@@ -72,6 +77,7 @@ public class GameView extends View {
     private Monster[] monsters;
     private float[][] meatPatches;
     private float[][] sanityPickups;
+    private BreakableLogic breakables;
     private Puzzle puzzle;
     private Puzzle[] puzzles;
     private int puzzleCursor;
@@ -104,7 +110,11 @@ public class GameView extends View {
         p.setFilterBitmap(false);
         p.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        startLevel(0);
+        saveManager = new SaveManager(c);
+        notes = saveManager.getNotes();
+        bestiaryMask = saveManager.getBestiaryMask();
+        photos = saveManager.getPhotos();
+        startLevel(saveManager.getLevel(levels.length));
     }
 
     // ------------------------------------------------------------------
@@ -128,12 +138,14 @@ public class GameView extends View {
             audio.start(levelIndex);
         } else {
             paused = true;
+            saveProgress(state == ST_LEVEL_DONE || state == ST_WON);
             audio.release();
         }
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        saveProgress(state == ST_LEVEL_DONE || state == ST_WON);
         audio.release();
         super.onDetachedFromWindow();
     }
@@ -301,6 +313,9 @@ public class GameView extends View {
         monsters = new Monster[monsterCount];
         meatPatches = createMeatPatches(index);
         sanityPickups = createSanityPickups(index);
+        breakables = createBreakables(index);
+        cameraMode = false;
+        nextPhotoAt = 0;
         float[][] spawns = {{405, 86}, {70, 100}, {250, 110}};
         for (int i = 0; i < monsters.length; i++) {
             int kind = i == 0 ? level.monsterKind : (level.monsterKind + i * 3 + index) % 11;
@@ -400,18 +415,80 @@ public class GameView extends View {
         return result;
     }
 
+    private BreakableLogic createBreakables(int index) {
+        int count = 3 + index % 2;
+        BreakableLogic result = new BreakableLogic(count);
+        Random random = new Random(SystemClock.uptimeMillis() * 23L + index * 4211L);
+        int[][] objects = {level.itemPos, level.notePos, level.terminalPos,
+                new int[]{level.lockerPos[0] + 20, level.lockerPos[1] + 30}};
+        for (int i = 0; i < count; i++) {
+            float x = 70 + i * 110;
+            float y = 120;
+            boolean found = false;
+            for (int attempt = 0; attempt < 90 && !found; attempt++) {
+                float candidateX = 48 + random.nextInt(384);
+                float candidateY = 82 + random.nextInt(102);
+                if (positionBlocked(candidateX, candidateY, 12, 26, 454, 66, 196)) continue;
+                if (dist(candidateX, candidateY, 240, 178) < 58) continue;
+                boolean crowded = false;
+                for (int[] object : objects) {
+                    if (dist(candidateX, candidateY, object[0], object[1]) < 38) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (level.terminalPositions != null) {
+                    for (int[] terminal : level.terminalPositions) {
+                        if (dist(candidateX, candidateY, terminal[0], terminal[1]) < 38) {
+                            crowded = true;
+                            break;
+                        }
+                    }
+                }
+                if (crowded) continue;
+                for (int j = 0; j < i; j++) {
+                    float[] previous = result.items()[j];
+                    if (previous != null && dist(candidateX, candidateY, previous[0], previous[1]) < 34) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) continue;
+                x = candidateX;
+                y = candidateY;
+                found = true;
+            }
+            if (!found) {
+                float[] safe = nearestSafePosition(60 + i * 120, 120, 12, 26, 454, 66, 196);
+                x = safe[0];
+                y = safe[1];
+            }
+            result.add(i, x, y);
+        }
+        return result;
+    }
+
     private void restartLevel() {
         startLevel(levelIndex);
     }
 
     private void restartGame() {
         notes = 0;
+        bestiaryMask = 0;
+        photos = 0;
+        saveManager.clear();
         startLevel(0);
+    }
+
+    private void saveProgress(boolean completed) {
+        if (saveManager == null) return;
+        saveManager.save(completed ? levelIndex + 1 : levelIndex, notes, bestiaryMask, photos);
     }
 
     private void completeLevel() {
         state = ST_LEVEL_DONE;
         stateAt = SystemClock.uptimeMillis();
+        saveProgress(true);
         audio.sting(0.5f);
         audio.setTension(0);
     }
@@ -468,9 +545,9 @@ public class GameView extends View {
 
     private Puzzle findCodePuzzle() {
         if (puzzles != null) {
-            for (Puzzle item : puzzles) if (item.isCode()) return item;
+            for (Puzzle item : puzzles) if (item.isCode() || item.isDecode()) return item;
         }
-        return puzzle != null && puzzle.isCode() ? puzzle : null;
+        return puzzle != null && (puzzle.isCode() || puzzle.isDecode()) ? puzzle : null;
     }
 
     private int[] currentTerminalPosition() {
@@ -580,6 +657,9 @@ public class GameView extends View {
 
     private void updateMonsterPack(float dt, long now, float noise, boolean lit, boolean hiding) {
         if (monsters == null || monsters.length == 0) {
+            if (now < flareUntil && monster.distanceTo(flareX, flareY) < 52) {
+                monster.startDeath(now);
+            }
             monster.aggression = sanityAggression();
             monster.senseMultiplier = sanitySenses();
             boolean caught = monster.update(dt, now, px, py, noise, lit, hiding);
@@ -600,6 +680,9 @@ public class GameView extends View {
         Monster catcher = null;
         boolean anyAlert = false;
         for (Monster item : monsters) {
+            if (now < flareUntil && item.distanceTo(flareX, flareY) < 52) {
+                item.startDeath(now);
+            }
             item.aggression = sanityAggression();
             item.senseMultiplier = sanitySenses();
             boolean caught = item.update(dt, now, px, py, noise, lit, hiding);
@@ -786,7 +869,7 @@ public class GameView extends View {
         float dx = (right ? 1 : 0) - (left ? 1 : 0);
         float dy = (down ? 1 : 0) - (up ? 1 : 0);
         float len = (float) Math.sqrt(dx * dx + dy * dy);
-        if (len > 0 && !hiding && !bag && puzzle != null && !puzzle.active) {
+        if (len > 0 && !hiding && !bag && !cameraMode && puzzle != null && !puzzle.active) {
             dx /= len; dy /= len;
             float speed = (running ? 100 : 66) * (level.particleKind == 6 ? 0.82f : 1f);
             vx = dx * speed; vy = dy * speed;
@@ -805,6 +888,7 @@ public class GameView extends View {
         px = clamp(px, 26, 454);
         py = clamp(py, 66, 196);
         recoverPlayerPosition();
+        if (running && len > 0) smashBreakable(20);
 
         if (lamp && battery > 0) battery -= dt * 1.25f;
         if (battery <= 0) {
@@ -820,10 +904,13 @@ public class GameView extends View {
                 || (puzzle != null && puzzle.active));
 
         float md = nearestMonsterDistance();
-        if (md < 140 && !hiding) {
-            audio.heartbeat(1f - md / 140f, now);
+        float proximity = clamp(1f - md / 240f, 0, 1);
+        float sanityTension = clamp(1f - sanity / 100f, 0, 1);
+        if ((md < 140 || sanity < 30) && !hiding) {
+            audio.heartbeat(Math.max(proximity, sanityTension * 0.8f), now);
         }
-        audio.setTension(anyMonsterAlert() ? 1f : 0f);
+        audio.setTension(Math.max(anyMonsterAlert() ? 1f : 0f,
+                Math.max(proximity * 0.65f, sanityTension)));
 
         // Walking into the open portal finishes the level.
         if (hasItem && puzzleSolved && py < 80 && px > 218 && px < 294) {
@@ -834,6 +921,28 @@ public class GameView extends View {
     // ------------------------------------------------------------------
     // Interaction
     // ------------------------------------------------------------------
+
+    private boolean smashBreakable(float range) {
+        if (breakables == null) return false;
+        int index = breakables.breakNearest(px, py, range);
+        if (index < 0) return false;
+        noise = 1;
+        audio.sting(0.35f);
+        String reward;
+        if (index % 3 == 0) {
+            batteries++;
+            reward = "+1 БАТАРЕЯ";
+        } else if (index % 3 == 1) {
+            sanity = clamp(sanity + 12, 0, 100);
+            sanityStage = getSanityStage();
+            reward = "+12 РАССУДКА";
+        } else {
+            flares++;
+            reward = "+1 ФАКЕЛ";
+        }
+        say("ПРЕДМЕТ РАЗБИТ. " + reward + ". МОНСТРЫ УСЛЫШАЛИ!");
+        return true;
+    }
 
     private void interact() {
         long now = SystemClock.uptimeMillis();
@@ -864,13 +973,17 @@ public class GameView extends View {
             noteFound = true;
             notes++;
             Puzzle codePuzzle = findCodePuzzle();
-            if (codePuzzle != null) {
+            if (codePuzzle != null && codePuzzle.isDecode()) {
+                say("ЗАПИСКА: " + codePuzzle.encodedCodeText()
+                        + " — ВЫЧТИ 3 ИЗ КАЖДОЙ ЦИФРЫ");
+            } else if (codePuzzle != null) {
                 say("ЗАПИСКА: КОД " + codePuzzle.codeText());
             } else {
                 say("ЗАПИСКА: " + level.puzzleHint);
             }
             return;
         }
+        if (smashBreakable(34)) return;
         int terminal = nearestTerminal();
         if (terminal >= 0 && puzzles != null) {
             puzzleCursor = terminal;
@@ -903,6 +1016,9 @@ public class GameView extends View {
     }
 
     private String contextHint() {
+        if (breakables != null && breakables.nearest(px, py, 34) >= 0) {
+            return "ДЕЙСТВИЕ: РАЗБИТЬ ПРЕДМЕТ";
+        }
         if (sanityPickups != null) {
             for (float[] pickup : sanityPickups) {
                 if (pickup[2] < 0.5 && dist(px, py, pickup[0], pickup[1]) < 28) {
@@ -968,6 +1084,24 @@ public class GameView extends View {
         say("ФАКЕЛ ОТВЛЕКАЕТ МОНСТРОВ!");
     }
 
+    private void takePhoto() {
+        long now = SystemClock.uptimeMillis();
+        if (now < nextPhotoAt) return;
+        nextPhotoAt = now + 700;
+        Monster target = nearestMonster();
+        if (target != null && !target.isDead(now) && target.distanceTo(px, py) < 190) {
+            int kind = target.getKind();
+            boolean isNew = !Bestiary.has(bestiaryMask, kind);
+            bestiaryMask = Bestiary.mark(bestiaryMask, kind);
+            photos++;
+            say((isNew ? "НОВАЯ ЗАПИСЬ: " : "ФОТО: ") + Bestiary.name(kind));
+            audio.sting(0.2f);
+        } else {
+            say("В КАДРЕ НЕТ МОНСТРА — ПОДОЙДИ БЛИЖЕ");
+        }
+        saveProgress(false);
+    }
+
     private void drawHeart(int x, int y, boolean full) {
         int c = full ? 0xffff5a5a : 0xff3a3f3a;
         rect(x + 1, y, 3, 2, c);
@@ -980,7 +1114,7 @@ public class GameView extends View {
     }
 
     private void drawRadar(long now) {
-        if (state != ST_PLAY || bag || paused || (puzzle != null && puzzle.active)) return;
+        if (state != ST_PLAY || bag || cameraMode || paused || (puzzle != null && puzzle.active)) return;
         int rx = 96, ry = 62, rw = 44, rh = 28;
         rect(rx, ry, rw, rh, 0x990a120e);
         rect(rx, ry, rw, 1, level.wallColor(3));
@@ -1775,6 +1909,29 @@ public class GameView extends View {
         line(bx + 8, 110, bx - 2, 150, 0xccfff0c0);
     }
 
+    private void drawBreakables(long now) {
+        if (breakables == null) return;
+        float[][] items = breakables.items();
+        for (int i = 0; i < items.length; i++) {
+            float[] item = items[i];
+            if (item == null) continue;
+            int x = Math.round(item[0]);
+            int y = Math.round(item[1]);
+            if (item[2] >= 0.5f) {
+                rect(x - 10, y + 5, 20, 3, 0xff241a14);
+                line(x - 9, y + 3, x + 7, y + 8, 0xff6a4a32);
+                line(x - 5, y + 8, x + 10, y + 1, 0xff4a3428);
+                dot(x + 4, y + 6, 0xff8c1f28);
+                continue;
+            }
+            int pulse = (int) (Math.sin(now / 240.0 + i) * 1);
+            box(x - 10, y - 10 + pulse, 20, 20, 0xff3a2a20, 0xff8a6a42);
+            line(x - 8, y - 8 + pulse, x + 8, y + 8 + pulse, 0xffa47a48);
+            line(x + 8, y - 8 + pulse, x - 8, y + 8 + pulse, 0xffa47a48);
+            dot(x + 5, y - 5 + pulse, 0xffd2ad55);
+        }
+    }
+
     private void drawScene(long now) {
         g.drawColor(0xff101613);
         drawFloor(now);
@@ -1783,6 +1940,7 @@ public class GameView extends View {
         drawDecor();
         drawClutter(now);
         drawProps(now);
+        drawBreakables(now);
         drawGrimeAndDecals(now);
         drawWallDetails(now);
         drawBiomeWallArt(now);
@@ -1816,6 +1974,7 @@ public class GameView extends View {
         drawHurtFlash(now);
         drawDangerVignette(now);
         drawHUD(now);
+        if (cameraMode) drawCameraOverlay(now);
         if (bag) drawInventory();
         if (puzzle != null && puzzle.active && state == ST_PLAY) drawPuzzlePanel(now);
         drawOverlays(now);
@@ -3672,8 +3831,32 @@ public class GameView extends View {
         }
     }
 
+    private void drawMonsterDeath(long now) {
+        if (monster == null || monster.isGone(now)) return;
+        int x = Math.round(monster.x);
+        int y = Math.round(monster.y);
+        float progress = monster.getDeathProgress(now);
+        int alpha = (int) (190 * (1 - progress));
+        rect(x - 20, y + 8, 40, 5, (alpha << 24) | 0x4a1018);
+        rect(x - 13, y + 3, 26, 7, (alpha << 24) | 0x6f1620);
+        rect(x - 8, y - 2, 16, 7, (alpha << 24) | 0x8c1f28);
+        line(x - 18, y + 4, x + 17, y + 12, (alpha << 24) | 0xb52b35);
+        line(x - 15, y + 12, x + 15, y + 2, (alpha << 24) | 0x6f1620);
+        if (progress < 0.65f) {
+            for (int i = 0; i < 5; i++) {
+                int fx = x - 14 + (i * 7 + (int) (now / 90)) % 29;
+                int fy = y - 12 - (i % 3) * 4 + (int) (Math.sin(now / 120.0 + i) * 3);
+                dot(fx, fy, 0xff242b25);
+            }
+        }
+    }
+
     private void drawMonster(long now) {
         if (monster == null) return;
+        if (monster.isDead(now)) {
+            drawMonsterDeath(now);
+            return;
+        }
         if (useFleshMonsterModels) {
             drawFleshMonster(now);
             drawMonsterAttackFx(now);
@@ -5172,12 +5355,15 @@ public class GameView extends View {
         if (monster.state == 3 && state == ST_PLAY) {
             text("?", (int) monster.x - 2, (int) monster.y - 33, 10, 0xffffd36a);
         }
-        if (noise > 0.65f && !hiding) {
-            int radius = 8 + (int) ((now / 70) % 5);
+        if (noise > 0.03f && !hiding) {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1);
-            p.setColor(0x557f9a78);
-            g.drawCircle(px, py, radius, p);
+            for (int i = 0; i < 3; i++) {
+                int radius = 10 + i * 10 + (int) ((now / 90) % 9);
+                int alpha = (int) (30 + noise * 75) / (i + 1);
+                p.setColor((alpha << 24) | 0x7f9a78);
+                g.drawCircle(px, py, radius, p);
+            }
             p.setStyle(Paint.Style.FILL);
         }
         for (int i = 0; i < 5; i++) {
@@ -5372,6 +5558,9 @@ public class GameView extends View {
             line(373, 18, 463, 18, 0xffff5a4a);
         }
         for (int i = 0; i < 3; i++) drawHeart(262 + i * 18, 5, i < health);
+        rect(316, 3, 14, 14, cameraMode ? 0xff66885c : 0xff1a2821);
+        rect(319, 6, 8, 7, 0xffe0dfc5);
+        dot(323, 9, cameraMode ? 0xffff5a4a : 0xff34483b);
         // Pause and mute buttons.
         rect(352, 3, 14, 14, 0xff1a2821);
         rect(356, 6, 2, 8, 0xffe0dfc5);
@@ -5398,6 +5587,10 @@ public class GameView extends View {
 
         rect(0, 214, 480, 56, 0x3308100d);
         rect(0, 214, 480, 1, level.wallColor(3));
+        text("ШУМ", 8, 211, 5, noise > 0.65f ? 0xffff7869 : 0xffa9b29c);
+        rect(32, 205, 64, 4, 0xff343c35);
+        rect(33, 206, (int) (62 * clamp(noise, 0, 1)), 2,
+                noise > 0.65f ? 0xffff5a49 : 0xffa4c96b);
 
         fill(0x6c070d0b);
         g.drawCircle(54, 240, 25, p);
@@ -5439,7 +5632,11 @@ public class GameView extends View {
         if (state != ST_PLAY || bag || paused || codePuzzle == null || !noteFound) return;
         rect(250, 22, 176, 14, 0xe8080f0c);
         rect(250, 22, 176, 1, level.accent);
-        textShadow("КОД: " + codePuzzle.codeText(), 258, 33, 8, 0xffffedc9);
+        if (codePuzzle.isDecode()) {
+            textShadow("ШИФР: " + codePuzzle.encodedCodeText() + "  -3", 258, 33, 7, 0xffffedc9);
+        } else {
+            textShadow("КОД: " + codePuzzle.codeText(), 258, 33, 8, 0xffffedc9);
+        }
     }
 
     private void actionButton(int x, int y, int r, int b, String label, boolean active) {
@@ -5460,6 +5657,33 @@ public class GameView extends View {
         line(x + 2, y + 2, w - 3, y + 2, 0xff78836d);
         int size = label.length() > 12 ? 7 : 10;
         text(label, x + 8, y + ((h - y) + size) / 2 - 1, size, 0xffe0dfc5);
+    }
+
+    private void drawCameraOverlay(long now) {
+        rect(18, 58, 462, 156, 0x55000000);
+        box(60, 68, 360, 132, 0xaa101914, 0xff78806a);
+        line(68, 76, 92, 76, 0xffff5a4a);
+        line(68, 76, 68, 92, 0xffff5a4a);
+        line(412, 76, 388, 76, 0xffff5a4a);
+        line(412, 76, 412, 92, 0xffff5a4a);
+        textShadow("КАМЕРА / БЕСТИАРИЙ", 76, 86, 9, 0xfff0edcf);
+        if ((now / 400) % 2 == 0) dot(398, 82, 0xffff5a4a);
+        Monster target = nearestMonster();
+        if (target != null && !target.isDead(now) && target.distanceTo(px, py) < 190) {
+            text("В КАДРЕ: " + Bestiary.name(target.getKind()), 76, 102, 7, 0xffffd36a);
+        } else {
+            text("В КАДРЕ НЕТ МОНСТРА", 76, 102, 7, 0xffa9b29c);
+        }
+        text("СОБРАНО: " + Bestiary.count(bestiaryMask) + "/" + Bestiary.COUNT
+                + "   ФОТО: " + photos, 76, 116, 7, 0xffa9d987);
+        for (int i = 0; i < Bestiary.COUNT; i++) {
+            int column = i / 6;
+            int row = i % 6;
+            boolean found = Bestiary.has(bestiaryMask, i);
+            text((found ? "+ " : "- ") + Bestiary.name(i), 76 + column * 166, 132 + row * 10,
+                    5, found ? 0xffd5d9bd : 0xff5a6a5a);
+        }
+        text("ДЕЙСТВИЕ — ФОТО   КАМЕРА — ВЫХОД", 76, 192, 6, 0xffffedc9);
     }
 
     private void drawInventory() {
@@ -5488,7 +5712,9 @@ public class GameView extends View {
             dot(112, 186, 0xffff5a2f);
         }
         rect(100, 214, 280, 1, 0xff52604e);
-        text("НАЖМИ X ИЛИ КНОПКУ СУМКА, ЧТОБЫ ЗАКРЫТЬ", 104, 231, 7, 0xffd5d9bd);
+        text("БЕСТИАРИЙ: " + Bestiary.count(bestiaryMask) + "/" + Bestiary.COUNT
+                + "   ФОТО: " + photos, 104, 225, 7, 0xffd5d9bd);
+        text("X ИЛИ СУМКА — ЗАКРЫТЬ", 104, 240, 6, 0xffa9b29c);
     }
 
     private void inventorySlot(int x, int y, String name, boolean obtained, String description) {
@@ -5552,9 +5778,14 @@ public class GameView extends View {
         if ((now / 500) % 2 == 0) rect(414, 36, 4, 4, level.accent);
         text("ESC", 68, 228, 6, 0xff5a6a5a);
 
-        if (puzzle.isCode()) {
-            text("КОДОВЫЙ ЗАМОК", 150, 50, 11, 0xfff0e8c9);
-            text(level.puzzleHint, 82, 64, 6, 0xffa9b29c);
+        if (puzzle.isCode() || puzzle.isDecode()) {
+            text(puzzle.isDecode() ? "РАСШИФРОВКА" : "КОДОВЫЙ ЗАМОК", 150, 50, 11, 0xfff0e8c9);
+            if (puzzle.isDecode()) {
+                text("ЗАШИФРОВАНО: " + puzzle.encodedCodeText() + " — ВЫЧТИ 3 ИЗ КАЖДОЙ ЦИФРЫ",
+                        82, 64, 6, 0xffa9b29c);
+            } else {
+                text(level.puzzleHint, 82, 64, 6, 0xffa9b29c);
+            }
             for (int i = 0; i < 4; i++) {
                 int cx = 167 + i * 40;
                 smallButton(cx, 76, 26, 16, "+", i);
@@ -5564,6 +5795,34 @@ public class GameView extends View {
                 smallButton(cx, 126, 26, 16, "-", 4 + i);
             }
             bigButton(150, 160, 330, 182, "ОТКРЫТЬ", Puzzle.BTN_ENTER);
+        } else if (puzzle.isMaze()) {
+            text("ЛАБИРИНТ", 170, 50, 11, 0xfff0e8c9);
+            text("ДОЙДИ ДО ЗЕЛЁНОГО ВЫХОДА", 105, 66, 6, 0xffa9b29c);
+            MazeLogic maze = puzzle.mazeLogic();
+            int mx = 90, my = 82, cell = 22;
+            for (int yy = 0; yy < MazeLogic.SIZE; yy++) {
+                for (int xx = 0; xx < MazeLogic.SIZE; xx++) {
+                    int gx = mx + xx * cell, gy = my + yy * cell;
+                    rect(gx, gy, cell - 1, cell - 1, (xx + yy) % 2 == 0 ? 0xff1c2822 : 0xff18221d);
+                    int walls = maze.wall(xx, yy);
+                    if ((walls & MazeLogic.WALL_N) != 0) line(gx, gy, gx + cell - 1, gy, 0xffa9b29c);
+                    if ((walls & MazeLogic.WALL_E) != 0) line(gx + cell - 1, gy, gx + cell - 1, gy + cell - 1, 0xffa9b29c);
+                    if ((walls & MazeLogic.WALL_S) != 0) line(gx, gy + cell - 1, gx + cell - 1, gy + cell - 1, 0xffa9b29c);
+                    if ((walls & MazeLogic.WALL_W) != 0) line(gx, gy, gx, gy + cell - 1, 0xffa9b29c);
+                    if (xx == MazeLogic.SIZE - 1 && yy == MazeLogic.SIZE - 1) {
+                        rect(gx + 6, gy + 6, 9, 9, 0xff6ad2a0);
+                    }
+                    if (xx == maze.x() && yy == maze.y()) {
+                        rect(gx + 7, gy + 7, 7, 7, 0xffe0a020);
+                        dot(gx + 9, gy + 8, 0xfffff2a1);
+                    }
+                }
+            }
+            smallButton(280, 76, 64, 18, "^", MazeLogic.UP);
+            smallButton(280, 100, 64, 18, ">", MazeLogic.RIGHT);
+            smallButton(280, 124, 64, 18, "v", MazeLogic.DOWN);
+            smallButton(280, 148, 64, 18, "<", MazeLogic.LEFT);
+            text("ST -> EXIT", 90, 204, 5, 0xffa9b29c);
         } else if (puzzle.isValves()) {
             text("ВЕНТИЛИ ДАВЛЕНИЯ", 140, 50, 11, 0xfff0e8c9);
             text("ЦЕЛЬ: " + puzzle.targetValve(0) + " - " + puzzle.targetValve(1)
@@ -5719,13 +5978,18 @@ public class GameView extends View {
     /** Maps a tap to a puzzle button id, or -1 when outside every button. */
     private int puzzleButtonAt(float x, float y) {
         if (puzzle == null) return -1;
-        if (puzzle.isCode()) {
+        if (puzzle.isCode() || puzzle.isDecode()) {
             for (int i = 0; i < 4; i++) {
                 int cx = 167 + i * 40;
                 if (hit(x, y, cx, 76, cx + 26, 92)) return i;
                 if (hit(x, y, cx, 126, cx + 26, 142)) return 4 + i;
             }
             if (hit(x, y, 150, 160, 330, 182)) return Puzzle.BTN_ENTER;
+        } else if (puzzle.isMaze()) {
+            if (hit(x, y, 280, 76, 344, 94)) return MazeLogic.UP;
+            if (hit(x, y, 280, 100, 344, 118)) return MazeLogic.RIGHT;
+            if (hit(x, y, 280, 124, 344, 142)) return MazeLogic.DOWN;
+            if (hit(x, y, 280, 148, 344, 166)) return MazeLogic.LEFT;
         } else if (puzzle.isValves()) {
             for (int i = 0; i < 3; i++) {
                 int cx = 150 + i * 90;
@@ -5895,7 +6159,7 @@ public class GameView extends View {
         joystickActive = false;
         joyX = joyY = 0;
 
-        boolean modal = bag || (puzzle != null && puzzle.active) || state != ST_PLAY;
+        boolean modal = bag || cameraMode || (puzzle != null && puzzle.active) || state != ST_PLAY;
         if (modal) {
             running = false;
             return;
@@ -5975,6 +6239,19 @@ public class GameView extends View {
             if (hit(x, y, 330, 3, 344, 17)) {
                 muted = !muted;
                 if (muted) audio.release(); else audio.start(levelIndex);
+                invalidate();
+                return true;
+            }
+            if (hit(x, y, 316, 3, 330, 17)) {
+                cameraMode = !cameraMode;
+                bag = false;
+                left = right = up = down = false;
+                say(cameraMode ? "КАМЕРА: НАЖМИ ДЕЙСТВИЕ ДЛЯ ФОТО" : "КАМЕРА ВЫКЛЮЧЕНА");
+                invalidate();
+                return true;
+            }
+            if (cameraMode) {
+                if (hit(x, y, 400, 220, 474, 243)) takePhoto();
                 invalidate();
                 return true;
             }
@@ -17328,7 +17605,9 @@ public class GameView extends View {
                 item.puzzleTypes[0] = item.puzzleType;
                 item.terminalPositions[0] = item.terminalPos;
                 for (int j = 1; j < item.puzzleCount; j++) {
-                    item.puzzleTypes[j] = extraTypes[(i + j * 2) % extraTypes.length];
+                    item.puzzleTypes[j] = j == 1
+                            ? (i % 2 == 0 ? Puzzle.TYPE_MAZE : Puzzle.TYPE_DECODE)
+                            : extraTypes[(i + j * 2) % extraTypes.length];
                     int[] candidate = spots[(i + j * 2) % spots.length].clone();
                     for (int attempt = 0; attempt < spots.length
                             && item.terminalSpotBlocked(candidate); attempt++) {
@@ -17345,7 +17624,7 @@ public class GameView extends View {
         }
 
         public void randomizePuzzle(Random rng, int type) {
-            if (type == Puzzle.TYPE_CODE) {
+            if (type == Puzzle.TYPE_CODE || type == Puzzle.TYPE_DECODE) {
                 String previous = code;
                 String generated;
                 do {
@@ -17402,6 +17681,8 @@ public class GameView extends View {
         public int facing = -1;
         public long attackStartedAt;
         public long attackUntil;
+        public long deathStartedAt;
+        private boolean dead;
         public long speechStartedAt;
         public long speechUntil;
         public int speechSerial;
@@ -17502,6 +17783,8 @@ public class GameView extends View {
             lastKnownY = y;
             path = null;
             state = WANDER;
+            dead = false;
+            deathStartedAt = 0;
             for (int i = 0; i < bloodLife.length; i++) bloodLife[i] = 0;
             bloodDistance = 0;
         }
@@ -17545,19 +17828,7 @@ public class GameView extends View {
         }
 
         public String getName() {
-            switch (kind) {
-                case 1: return "ПОЛЗУН";
-                case 2: return "НАБЛЮДАТЕЛЬ";
-                case 3: return "ПЁС";
-                case 4: return "ПЛАКСИВА";
-                case 5: return "СПОРОВИК";
-                case 6: return "СКАНЕР";
-                case 7: return "ТИТАН";
-                case 8: return "КОСТЯНОЙ ХОЗЯИН";
-                case 9: return "ТЕНЕВОЙ АКТЁР";
-                case 10: return "ЛЕДЯНОЙ ХОР";
-                default: return "СТАЛКЕР";
-            }
+            return Bestiary.name(kind);
         }
 
         public float getCatchRadius() {
@@ -17592,6 +17863,30 @@ public class GameView extends View {
 
         public boolean isAttacking(long now) {
             return now < attackUntil;
+        }
+
+        public void startDeath(long now) {
+            if (dead) return;
+            dead = true;
+            deathStartedAt = now;
+            moving = false;
+            alert = false;
+            feeding = false;
+            state = WANDER;
+            speechStartedAt = 0;
+        }
+
+        public boolean isDead(long now) {
+            return dead && now >= deathStartedAt;
+        }
+
+        public boolean isGone(long now) {
+            return dead && now - deathStartedAt > 1400;
+        }
+
+        public float getDeathProgress(long now) {
+            if (!dead) return 0;
+            return clamp((now - deathStartedAt) / 1400f, 0, 1);
         }
 
         public float getAttackProgress(long now) {
@@ -17655,6 +17950,11 @@ public class GameView extends View {
             pulse += dt * 3;
             ageBlood(dt);
             breath += dt * (alert ? 4.5f : 1.6f);
+            if (isDead(now)) {
+                alert = false;
+                moving = false;
+                return false;
+            }
             float playerDistance = distanceTo(px, py);
             if (feeding) {
                 if (now < feedUntil) {
@@ -17996,6 +18296,8 @@ public class GameView extends View {
         public static final int TYPE_RUNES = 7;
         public static final int TYPE_ORGANS = 8;
         public static final int TYPE_PULSE = 9;
+        public static final int TYPE_MAZE = 10;
+        public static final int TYPE_DECODE = 11;
 
         public static final int BTN_ENTER = 8;
         public static final int BTN_CLOSE = 9;
@@ -18008,6 +18310,8 @@ public class GameView extends View {
         // Code lock state.
         public int[] entry = new int[4];
         private String code;
+        private String encodedCode = "";
+        private MazeLogic maze;
 
         // Valve state.
         public int[] valves = new int[3];
@@ -18048,6 +18352,8 @@ public class GameView extends View {
             this.rng = new Random(seed);
             level.randomizePuzzle(rng, puzzleType);
             this.code = level.code;
+            if (type == TYPE_DECODE) encodedCode = encodeCode(this.code);
+            if (type == TYPE_MAZE) maze = new MazeLogic(rng);
             this.target = level.valveTarget == null
                     ? new int[]{0, 0, 0} : level.valveTarget.clone();
             if (type == TYPE_SIMON) {
@@ -18106,6 +18412,24 @@ public class GameView extends View {
             return code == null ? "" : code;
         }
 
+        private static String encodeCode(String value) {
+            if (value == null) return "";
+            StringBuilder result = new StringBuilder(value.length());
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                result.append(c >= '0' && c <= '9' ? (char) ('0' + (c - '0' + 3) % 10) : c);
+            }
+            return result.toString();
+        }
+
+        public String encodedCodeText() {
+            return encodedCode;
+        }
+
+        public MazeLogic mazeLogic() {
+            return maze;
+        }
+
         public int[] targetSnapshot() {
             return target == null ? new int[0] : target.clone();
         }
@@ -18157,6 +18481,14 @@ public class GameView extends View {
 
         public boolean isPulse() {
             return type == TYPE_PULSE;
+        }
+
+        public boolean isMaze() {
+            return type == TYPE_MAZE;
+        }
+
+        public boolean isDecode() {
+            return type == TYPE_DECODE;
         }
 
         public int pulseTarget() {
@@ -18265,7 +18597,10 @@ public class GameView extends View {
             if (!active || solved) return false;
             switch (type) {
                 case TYPE_CODE:
+                case TYPE_DECODE:
                     return tapCode(button);
+                case TYPE_MAZE:
+                    return tapMaze(button);
                 case TYPE_VALVES:
                     return tapValves(button);
                 case TYPE_SIMON:
@@ -18284,6 +18619,18 @@ public class GameView extends View {
                 default:
                     return false;
             }
+        }
+
+        private boolean tapMaze(int button) {
+            if (maze == null || button < MazeLogic.UP || button > MazeLogic.LEFT) return false;
+            if (!maze.move(button)) {
+                mistakes++;
+                return false;
+            }
+            if (!maze.atExit()) return false;
+            solved = true;
+            active = false;
+            return true;
         }
 
         private boolean tapCode(int button) {
