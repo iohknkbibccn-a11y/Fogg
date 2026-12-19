@@ -74,6 +74,7 @@ public class GameView extends View {
     private boolean usePixelMonsterModels = true;
     private boolean useHorrorMonsterModels = true;
     private boolean useFleshMonsterModels = true;
+    private boolean useDetailedPlayerModel = true;
     private boolean usePixelPlayerModel = true;
     private boolean usePixelItemModels = true;
 
@@ -578,6 +579,27 @@ public class GameView extends View {
             audio.monsterVoice(monster.getKind());
         }
         wasAlert = anyAlert;
+    }
+
+    private void drawMonsterBloodTrails(long now) {
+        if (monsters != null) {
+            for (Monster item : monsters) drawMonsterBloodTrail(item, now);
+        } else if (monster != null) {
+            drawMonsterBloodTrail(monster, now);
+        }
+    }
+
+    private void drawMonsterBloodTrail(Monster item, long now) {
+        for (int i = 0; i < item.bloodLife.length; i++) {
+            float life = item.bloodLife[i];
+            if (life <= 0) continue;
+            int alpha = (int) (150 * Math.min(1, life / 3));
+            int x = Math.round(item.bloodX[i]);
+            int y = Math.round(item.bloodY[i]);
+            rect(x - 2 - i % 2, y, 5 + i % 3, 2, (alpha << 24) | 0x4a1018);
+            dot(x, y - 1, (alpha << 24) | 0x8c1f28);
+            if ((now / 200 + i) % 5 == 0) dot(x + 2, y + 2, (alpha << 24) | 0xb52b35);
+        }
     }
 
     private void drawMonsters(long now) {
@@ -1589,11 +1611,13 @@ public class GameView extends View {
         drawFog(now);
         drawParticles(now);
         drawMeatPatches(now);
+        drawMonsterBloodTrails(now);
         drawMonsters(now);
         drawBanana();
         drawWaterFx(now);
         drawAmbientFx(now);
         drawDarkness(now);
+        drawOrganicBiomeOverlay(now);
         drawFleshBiomeGlow(now);
         drawBiomeHorrorFx(now);
         drawHorrorArtLayers(now);
@@ -3009,6 +3033,110 @@ public class GameView extends View {
         fleshBlood(x + 5, y + 8, now, x);
     }
 
+    private void organicVein(int x1, int y1, int x2, int y2, int seed, long now) {
+        int pulse = (int) (Math.sin(now / 300.0 + seed) * 1.5f);
+        line(x1, y1, x2, y2, 0xff4a1018);
+        line(x1 + 1, y1, x2 + 1, y2, 0xff8c1f28);
+        int mx = (x1 + x2) / 2;
+        int my = (y1 + y2) / 2 + pulse;
+        dot(mx, my, 0xffc43b3b);
+        line(mx, my, mx + (seed % 2 == 0 ? 7 : -7), my + 8, 0xff6f1620);
+    }
+
+    private void fleshSac(int x, int y, int radius, long now, int seed) {
+        int pulse = (int) (Math.sin(now / 240.0 + seed) * 2);
+        fill(0xff3a1018);
+        g.drawCircle(x, y, radius + 2, p);
+        fill(0xff8c1f28);
+        g.drawCircle(x, y, radius + pulse, p);
+        fill(0xffc45a5a);
+        g.drawCircle(x - 2, y - 2, Math.max(1, radius / 3), p);
+        line(x - radius, y, x + radius, y, 0xff5a1820);
+        dot(x + radius - 1, y + 2, 0xffd8cba0);
+    }
+
+    private void drawOrganicBiomeOverlay(long now) {
+        for (int i = 0; i < 7; i++) {
+            int x = 28 + (i * 79 + levelIndex * 17) % 420;
+            int y = 64 + (i * 37 + levelIndex * 11) % 168;
+            organicVein(x, y, x + 18 + i % 3 * 8, y + 12 + i % 2 * 9, i + levelIndex, now);
+        }
+        switch (levelIndex) {
+            case 0:
+                fleshSac(48, 92, 7, now, 1);
+                fleshSac(430, 178, 9, now, 2);
+                break;
+            case 1:
+                organicVein(40, 80, 120, 130, 3, now);
+                organicVein(440, 80, 360, 140, 4, now);
+                fleshSac(116, 142, 6, now, 5);
+                break;
+            case 2:
+                fleshSocket(82, 112, 2);
+                fleshSocket(398, 112, 3);
+                fleshSac(240, 82, 6, now, 4);
+                break;
+            case 3:
+                fleshSac(80, 176, 8, now, 6);
+                fleshSac(400, 176, 8, now, 7);
+                organicVein(120, 70, 180, 110, 8, now);
+                break;
+            case 4:
+                fleshSac(200, 198, 10, now, 9);
+                organicVein(160, 70, 220, 120, 10, now);
+                break;
+            case 5:
+                for (int i = 0; i < 4; i++) {
+                    line(100 + i * 80, 76, 120 + i * 80, 104, 0xffd8cba0);
+                    line(120 + i * 80, 104, 100 + i * 80, 132, 0xffd8cba0);
+                }
+                fleshSac(240, 184, 7, now, 11);
+                break;
+            case 6:
+                fleshSac(120, 190, 8, now, 12);
+                fleshSac(360, 190, 8, now, 13);
+                organicVein(60, 160, 160, 190, 14, now);
+                break;
+            case 7:
+                fleshSac(80, 142, 9, now, 15);
+                fleshSac(400, 142, 9, now, 16);
+                organicVein(160, 80, 220, 130, 17, now);
+                break;
+            case 8:
+                for (int i = 0; i < 5; i++) {
+                    organicVein(60 + i * 85, 76, 90 + i * 85, 160, i + 18, now);
+                    dot(90 + i * 85, 160, 0xff6ad2e0);
+                }
+                break;
+            case 9:
+                fleshSac(240, 132, 24, now, 19);
+                organicVein(160, 70, 220, 110, 20, now);
+                organicVein(320, 70, 260, 110, 21, now);
+                break;
+            case 10:
+                fleshSac(82, 138, 8, now, 22);
+                fleshSac(238, 138, 8, now, 23);
+                fleshSac(394, 138, 8, now, 24);
+                break;
+            case 11:
+                fleshSocket(120, 106, 4);
+                fleshSocket(240, 106, 5);
+                fleshSocket(360, 106, 6);
+                organicVein(60, 70, 120, 160, 25, now);
+                break;
+            case 12:
+                fleshSac(96, 152, 7, now, 26);
+                fleshSac(384, 152, 7, now, 27);
+                organicVein(160, 80, 220, 120, 28, now);
+                break;
+            default:
+                fleshSac(240, 104, 10, now, 29);
+                organicVein(100, 70, 160, 130, 30, now);
+                organicVein(380, 70, 320, 130, 31, now);
+                break;
+        }
+    }
+
     private void drawFleshBiomeLayer(long now) {
         switch (levelIndex) {
             case 0:
@@ -3543,6 +3671,14 @@ public class GameView extends View {
         }
     }
 
+    private void fleshSocket(int x, int y, int seed) {
+        fill(0xff1a0d0d);
+        g.drawCircle(x, y, 4 + seed % 2, p);
+        dot(x - 1, y, 0xff3a1018);
+        dot(x + 2, y + 1, 0xff6f1620);
+        line(x - 4, y - 3, x + 3, y - 4, 0xff4a2a28);
+    }
+
     private void fleshMouth(int x, int y, int width, boolean open) {
         rect(x - width / 2, y, width, open ? 8 : 3, 0xff16090b);
         if (open) {
@@ -3562,6 +3698,7 @@ public class GameView extends View {
         int y = Math.round(monster.y);
         int walk = monster.moving ? (int) (Math.sin(monster.walkPhase * 3) * 3) : 0;
         int bob = (int) (Math.sin(monster.breath) * 1.5f);
+        int breath = (int) (Math.sin(monster.breath) * 2);
         float attack = monster.getAttackProgress(now);
         int lunge = (int) (Math.sin(attack * Math.PI) * 12);
         int skin = kind == 7 ? 0xff71654f : kind == 8 ? 0xff8a8068 : 0xff6f7862;
@@ -3572,9 +3709,14 @@ public class GameView extends View {
         fleshLimb(x + 8, y + 4, x + 12 + walk, y + 18 + bob, dark);
         rect(x - 16 - walk, y + 17 + bob, 9, 3, dark);
         rect(x + 8 + walk, y + 17 + bob, 9, 3, dark);
-        rect(x - 14 + lunge / 3, y - 23 + bob, 28, 31, 0xff1a1110);
-        rect(x - 11 + lunge / 3, y - 21 + bob, 22, 26, skin);
+        fill(0xff1a1110);
+        g.drawCircle(x + lunge / 3, y - 9 + bob, 17 + breath, p);
+        fill(skin);
+        g.drawCircle(x + lunge / 3, y - 9 + bob, 14 + breath, p);
+        rect(x - 10 + lunge / 3, y - 2 + bob, 20, 10, skin);
         rect(x - 8 + lunge / 3, y - 5 + bob, 16, 12, 0xff3a1018);
+        line(x - 9 + lunge / 3, y - 17 + breath + bob, x + 8 + lunge / 3, y - 14 + breath + bob, 0xff8c1f28);
+        line(x - 7 + lunge / 3, y - 11 + bob, x + 5 + lunge / 3, y - 7 + bob, 0xff4a2a28);
         fleshOrgan(x - 3 + lunge / 3, y + bob, kind, now);
         fleshOrgan(x + 4 + lunge / 3, y + 3 + bob, kind + 2, now);
         for (int i = 0; i < 4; i++) {
@@ -3590,10 +3732,15 @@ public class GameView extends View {
             line(x + 23 + lunge, y - 2 - walk + bob,
                     x + 28 + lunge - i * 2, y + 5 - walk + bob, light);
         }
-        rect(x - 10, y - 39 + bob, 20, 17, dark);
-        rect(x - 8, y - 37 + bob, 16, 13, skin);
-        fleshEye(x - 5, y - 32 + bob, 3, now, kind);
-        fleshEye(x + 5, y - 32 + bob, 3, now, kind + 1);
+        fill(dark);
+        g.drawCircle(x, y - 31 + bob, 11, p);
+        fill(skin);
+        g.drawCircle(x, y - 31 + bob, 9, p);
+        rect(x - 7, y - 25 + bob, 14, 5, skin);
+        fleshSocket(x - 5, y - 32 + bob, kind);
+        fleshSocket(x + 5, y - 32 + bob, kind + 1);
+        line(x - 7, y - 36 + bob, x - 2, y - 34 + bob, dark);
+        line(x + 7, y - 36 + bob, x + 2, y - 34 + bob, dark);
         fleshMouth(x, y - 25 + bob, 14, monster.isFeeding(now) || attack > 0.15f);
         if (kind == 7) {
             line(x - 17, y - 20 + bob, x - 26, y - 33 + bob, 0xffd8cba0);
@@ -3623,6 +3770,7 @@ public class GameView extends View {
         int dir = px < monster.x ? -1 : 1;
         int walk = monster.moving ? (int) (Math.sin(monster.walkPhase * 4) * 3) : 0;
         int bob = (int) (Math.sin(monster.breath) * 2);
+        int breath = (int) (Math.sin(monster.breath) * 1.5f);
         int skin = kind == 5 ? 0xff54734f : 0xff8c8b76;
         rect(x - 25, y + 14, 50, 5, 0x99000000);
         for (int i = 0; i < 6; i++) {
@@ -3635,9 +3783,9 @@ public class GameView extends View {
             int bx = x - 20 + i * 10;
             int by = y + 2 + (i % 2) * 3 + bob;
             fill(0xff1a1512);
-            g.drawCircle(bx, by, 8, p);
+            g.drawCircle(bx, by, 8 + breath, p);
             fill(skin);
-            g.drawCircle(bx, by, 6, p);
+            g.drawCircle(bx, by, 6 + breath, p);
             if (i % 2 == 0) fleshOrgan(bx, by, kind + i, now);
         }
         int hx = x + dir * 23;
@@ -3661,6 +3809,7 @@ public class GameView extends View {
         int x = Math.round(monster.x);
         int y = Math.round(monster.y);
         int bob = (int) (Math.sin(monster.breath) * 2);
+        int breath = (int) (Math.sin(monster.breath) * 2);
         int skin = kind == 10 ? 0xff47606e : kind == 9 ? 0xff29232f : 0xff6a4a50;
         rect(x - 22, y + 17, 44, 5, 0x99000000);
         for (int i = 0; i < 6; i++) {
@@ -3670,9 +3819,9 @@ public class GameView extends View {
             dot(tx + wave, y + 23 + (i % 3) * 3, 0xff8c1f28);
         }
         fill(0xff1a1012);
-        g.drawCircle(x, y - 8 + bob, 23, p);
+        g.drawCircle(x, y - 8 + bob, 23 + breath, p);
         fill(skin);
-        g.drawCircle(x, y - 8 + bob, 20, p);
+        g.drawCircle(x, y - 8 + bob, 20 + breath, p);
         fleshOrgan(x - 11, y + 2 + bob, kind, now);
         fleshOrgan(x + 10, y + 3 + bob, kind + 2, now);
         fleshOrgan(x, y + 9 + bob, kind + 4, now);
@@ -3686,9 +3835,12 @@ public class GameView extends View {
             line(x - 15 + i * 7, y - 4 + bob, x - 11 + i * 6, y + 12 + bob, 0xff8c1f28);
         }
         if (kind == 6) {
-            rect(x - 20, y - 28 + bob, 40, 4, 0xff1b2a34);
-            line(x, y - 28 + bob, x, y - 43 + bob, 0xff6ad2e0);
-            dot(x, y - 44 + bob, 0xffd8f4ff);
+            for (int i = 0; i < 5; i++) {
+                line(x - 16 + i * 8, y - 25 + bob,
+                        x - 20 + i * 10, y - 39 - (i % 2) * 4 + bob, skin);
+                dot(x - 20 + i * 10, y - 40 - (i % 2) * 4 + bob, 0xff8c1f28);
+            }
+            fleshOrgan(x, y - 37 + bob, kind + 6, now);
         } else if (kind == 9) {
             for (int i = 0; i < 4; i++) {
                 line(x - 18 + i * 12, y - 25 + bob, x - 25 + i * 16, y - 39 + bob, 0xff101016);
@@ -4591,8 +4743,83 @@ public class GameView extends View {
         }
     }
 
+    private void drawDetailedBanana() {
+        int x = Math.round(px);
+        int y = Math.round(py + (float) Math.sin(idleBob) * 1.2f);
+        int walk = (int) (Math.sin(stepTime * 1.8f) * 2);
+        int breath = (int) (Math.sin(idleBob * 0.7f) * 1.5f);
+        int look = vx < -0.1f ? -1 : 1;
+        rect(x - 12, y + 13, 25, 4, 0x99000000);
+        line(x - 5, y + 6 + walk, x - 7 - walk, y + 14 + walk, 0xff33271f);
+        line(x + 5, y + 6 - walk, x + 7 + walk, y + 14 - walk, 0xff33271f);
+        rect(x - 11 - walk, y + 13 + walk, 9, 3, 0xff1a1410);
+        rect(x + 3 + walk, y + 13 - walk, 9, 3, 0xff1a1410);
+        int packX = x + look * 11;
+        rect(packX - 7, y - 16, 14, 25, 0xff2a241c);
+        rect(packX - 5, y - 14, 10, 21, 0xff4a4133);
+        rect(packX - 4, y - 5, 8, 7, 0xff59483a);
+        line(packX - 5, y - 12, packX + 5, y - 12, 0xff815019);
+        dot(packX, y - 2, 0xffb18a50);
+        rect(x - 4, y - 25 - breath, 9, 5, 0xff83501b);
+        rect(x - 7, y - 21 - breath, 15, 5, 0xffbd7c20);
+        rect(x - 10, y - 17 - breath, 21, 7, 0xffe6a91f);
+        rect(x - 12, y - 11 - breath, 25, 9 + breath, 0xffffc928);
+        rect(x - 12, y - 3, 24, 9, 0xffffd83b);
+        rect(x - 9, y + 5, 18, 6, 0xffeab12a);
+        rect(x - 6, y + 10, 12, 3, 0xffb87922);
+        line(x - 11, y - 8, x - 15, y + 1, 0xffe8ad25);
+        line(x + 11, y - 8, x + 15, y + 1, 0xffffcf35);
+        line(x - 9, y - 15, x + 7, y - 13, 0xffffe36a);
+        line(x - 10, y - 5, x + 8, y - 3, 0xffe0a020);
+        dot(x - 7, y - 8, 0xffc78621);
+        dot(x + 6, y - 1, 0xffc78621);
+        dot(x - 3, y + 3, 0xffd79b24);
+        int armSwing = (int) (Math.sin(stepTime * 1.8f) * 2);
+        line(x - 11, y - 7, x - 17 - armSwing, y + 2, 0xffe8ad25);
+        line(x + 11, y - 7, x + 17 + armSwing, y + 2, 0xffffcf35);
+        for (int i = 0; i < 3; i++) {
+            line(x - 17 - armSwing, y + 2, x - 20 - armSwing + i * 2, y + 6, 0xffd79b24);
+            line(x + 17 + armSwing, y + 2, x + 20 + armSwing - i * 2, y + 6, 0xffd99c26);
+        }
+        boolean blink = (SystemClock.uptimeMillis() / 2400) % 6 == 0;
+        if (blink) {
+            line(x - 7, y - 12, x - 3, y - 12, 0xff211b17);
+            line(x + 2, y - 12, x + 6, y - 12, 0xff211b17);
+        } else {
+            rect(x - 7, y - 14, 5, 5, 0xff211b17);
+            rect(x + 2, y - 14, 5, 5, 0xff211b17);
+            rect(x - 6, y - 13, 3, 3, 0xffffffff);
+            rect(x + 3, y - 13, 3, 3, 0xffffffff);
+            dot(x - 5 + look, y - 12, 0xff211b17);
+            dot(x + 4 + look, y - 12, 0xff211b17);
+        }
+        line(x - 7, y - 16, x - 3, y - 15, 0xff8e541d);
+        line(x + 2, y - 15, x + 6, y - 16, 0xff8e541d);
+        if (running) {
+            rect(x - 3, y - 7, 7, 3, 0xff71301e);
+            dot(x - 2, y - 6, 0xffff9b62);
+        } else {
+            line(x - 3, y - 7, x + 3, y - 7, 0xff71301e);
+            dot(x, y - 6, 0xff9c621f);
+        }
+        line(x - 8, y - 18, x - 5, y + 5, 0xff4a4133);
+        line(x + 8, y - 18, x + 5, y + 5, 0xff4a4133);
+        rect(x - 6, y + 1, 12, 5, 0xff4a4133);
+        rect(x - 4, y + 2, 8, 2, 0xff6a5a44);
+        if (lamp && battery > 0 && !hiding) {
+            int fx = x + look * 18;
+            rect(fx - 2, y - 2 - armSwing, 6, 3, 0xff59645a);
+            dot(fx + look * 4, y - 1 - armSwing, 0xfffff0a0);
+            dot(x + look * 7, y - 18 - breath, 0xfffff2a1);
+        }
+    }
+
     /** The player: a little banana in a backpack. Hand-drawn pixel by pixel. */
     private void drawBanana() {
+        if (useDetailedPlayerModel) {
+            drawDetailedBanana();
+            return;
+        }
         if (!usePixelPlayerModel) {
             drawBananaProcedural();
             return;
@@ -16876,6 +17103,11 @@ public class GameView extends View {
         private long nextFeedAt = -1;
         private long nextEatSoundAt;
         private boolean eatSoundPending;
+        public final float[] bloodX = new float[28];
+        public final float[] bloodY = new float[28];
+        public final float[] bloodLife = new float[28];
+        private int bloodCursor;
+        private float bloodDistance;
 
         private static final int WANDER = 0, INVESTIGATE = 1, CHASE = 2, SEARCH = 3;
 
@@ -16957,6 +17189,8 @@ public class GameView extends View {
             lastKnownY = y;
             path = null;
             state = WANDER;
+            for (int i = 0; i < bloodLife.length; i++) bloodLife[i] = 0;
+            bloodDistance = 0;
         }
 
         public void setFeedSite(float siteX, float siteY) {
@@ -17093,6 +17327,12 @@ public class GameView extends View {
             return (float) Math.sqrt(dx * dx + dy * dy);
         }
 
+        private void ageBlood(float dt) {
+            for (int i = 0; i < bloodLife.length; i++) {
+                if (bloodLife[i] > 0) bloodLife[i] = Math.max(0, bloodLife[i] - dt);
+            }
+        }
+
         /**
          * Senses the player, picks a state and moves. Returns true on a catch.
          */
@@ -17100,7 +17340,8 @@ public class GameView extends View {
                               boolean lit, boolean hiding) {
             moving = false;
             pulse += dt * 3;
-            breath += dt * (alert ? 8f : 2.0f);
+            ageBlood(dt);
+            breath += dt * (alert ? 4.5f : 1.6f);
             float playerDistance = distanceTo(px, py);
             if (feeding) {
                 if (now < feedUntil) {
@@ -17414,6 +17655,14 @@ public class GameView extends View {
                 moving = true;
                 walkPhase += moved;
                 if (Math.abs(gx) > 1f) facing = gx < 0 ? -1 : 1;
+                bloodDistance += moved;
+                if (bloodDistance >= 5) {
+                    bloodDistance = 0;
+                    bloodX[bloodCursor] = x - movedX * 2;
+                    bloodY[bloodCursor] = y - movedY * 2 + 11;
+                    bloodLife[bloodCursor] = 10;
+                    bloodCursor = (bloodCursor + 1) % bloodX.length;
+                }
             }
         }
 
