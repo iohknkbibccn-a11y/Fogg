@@ -59,6 +59,10 @@ public class GameView extends View {
     private long nextHorrorScareAt, horrorScareUntil;
     private int horrorScareKind;
     private int health = 3, batteries = 1, flares = 1;
+    private float sanity = 100;
+    private int sanityStage = 100;
+    private boolean nightmare;
+    private long nextSanityWhisperAt, nextNightmareLureAt;
     private float flareX, flareY;
     private boolean paused, muted, wasAlert;
     private String notice = "";
@@ -67,6 +71,7 @@ public class GameView extends View {
     private Monster monster;
     private Monster[] monsters;
     private float[][] meatPatches;
+    private float[][] sanityPickups;
     private Puzzle puzzle;
     private Puzzle[] puzzles;
     private int puzzleCursor;
@@ -281,6 +286,9 @@ public class GameView extends View {
         hasItem = false; noteFound = false; puzzleSolved = false;
         noise = 0; stepTime = 0; idleBob = 0;
         health = 3; batteries = 1; flares = 1;
+        sanity = 100; sanityStage = 100; nightmare = false;
+        nextSanityWhisperAt = SystemClock.uptimeMillis() + 5000;
+        nextNightmareLureAt = 0;
         invulnUntil = 0; hurtFlash = 0; flareUntil = 0; itemPickAt = 0; paused = false;
         wasAlert = false;
         nextLightningAt = SystemClock.uptimeMillis() + 5000 + levelIndex * 1700;
@@ -292,6 +300,7 @@ public class GameView extends View {
         int monsterCount = 1 + (index >= 4 ? 1 : 0) + (index >= 9 ? 1 : 0);
         monsters = new Monster[monsterCount];
         meatPatches = createMeatPatches(index);
+        sanityPickups = createSanityPickups(index);
         float[][] spawns = {{405, 86}, {70, 100}, {250, 110}};
         for (int i = 0; i < monsters.length; i++) {
             int kind = i == 0 ? level.monsterKind : (level.monsterKind + i * 3 + index) % 11;
@@ -362,6 +371,33 @@ public class GameView extends View {
             patches[i] = new float[]{x, y, random.nextInt(1000000)};
         }
         return patches;
+    }
+
+    private float[][] createSanityPickups(int index) {
+        int count = 1 + index % 2;
+        float[][] result = new float[count][];
+        Random random = new Random(SystemClock.uptimeMillis() * 17L + index * 3571L);
+        for (int i = 0; i < count; i++) {
+            float x = 70;
+            float y = 120;
+            boolean found = false;
+            for (int attempt = 0; attempt < 80 && !found; attempt++) {
+                float candidateX = 50 + random.nextInt(381);
+                float candidateY = 82 + random.nextInt(100);
+                if (positionBlocked(candidateX, candidateY, 10, 26, 454, 66, 196)) continue;
+                if (dist(candidateX, candidateY, 240, 178) < 50) continue;
+                x = candidateX;
+                y = candidateY;
+                found = true;
+            }
+            if (!found) {
+                float[] safe = nearestSafePosition(70 + i * 300, 120, 10, 26, 454, 66, 196);
+                x = safe[0];
+                y = safe[1];
+            }
+            result[i] = new float[]{x, y, 0};
+        }
+        return result;
     }
 
     private void restartLevel() {
@@ -544,6 +580,8 @@ public class GameView extends View {
 
     private void updateMonsterPack(float dt, long now, float noise, boolean lit, boolean hiding) {
         if (monsters == null || monsters.length == 0) {
+            monster.aggression = sanityAggression();
+            monster.senseMultiplier = sanitySenses();
             boolean caught = monster.update(dt, now, px, py, noise, lit, hiding);
             if (monster.pollEatSound()) audio.monsterEating();
             if (monster.speechStartedAt > 0 && monster.speechStartedAt != lastMonsterSpeechAt) {
@@ -562,6 +600,8 @@ public class GameView extends View {
         Monster catcher = null;
         boolean anyAlert = false;
         for (Monster item : monsters) {
+            item.aggression = sanityAggression();
+            item.senseMultiplier = sanitySenses();
             boolean caught = item.update(dt, now, px, py, noise, lit, hiding);
             if (item.pollEatSound()) audio.monsterEating();
             if (caught && catcher == null) catcher = item;
@@ -579,6 +619,22 @@ public class GameView extends View {
             audio.monsterVoice(monster.getKind());
         }
         wasAlert = anyAlert;
+    }
+
+    private void drawSanityPickups(long now) {
+        if (sanityPickups == null) return;
+        for (float[] pickup : sanityPickups) {
+            if (pickup[2] >= 0.5) continue;
+            int x = Math.round(pickup[0]);
+            int y = (int) Math.round(pickup[1] + Math.sin(now / 300.0 + pickup[0]) * 2);
+            fill(0x22d46a7a);
+            g.drawCircle(x, y, 12, p);
+            rect(x - 6, y - 3, 12, 6, 0xffd8d0b8);
+            rect(x, y - 3, 6, 6, 0xff8c1f28);
+            dot(x - 3, y - 1, 0xff5a1820);
+            dot(x - 1, y - 1, 0xff5a1820);
+            dot(x - 2, y + 1, 0xff5a1820);
+        }
     }
 
     private void drawMonsterBloodTrails(long now) {
@@ -615,7 +671,113 @@ public class GameView extends View {
         monster = original;
     }
 
+    private int getSanityStage() {
+        if (sanity <= 0) return 0;
+        if (sanity <= 5) return 5;
+        if (sanity <= 15) return 15;
+        if (sanity <= 30) return 30;
+        if (sanity <= 50) return 50;
+        if (sanity <= 80) return 80;
+        return 100;
+    }
+
+    private float sanityAggression() {
+        switch (getSanityStage()) {
+            case 0: return 1.5f;
+            case 5: return 1.35f;
+            case 15: return 1.2f;
+            case 30: return 1.12f;
+            case 50: return 1.05f;
+            case 80: return 1.02f;
+            default: return 1f;
+        }
+    }
+
+    private float sanitySenses() {
+        switch (getSanityStage()) {
+            case 0: return 1.6f;
+            case 5: return 1.4f;
+            case 15: return 1.25f;
+            case 30: return 1.15f;
+            case 50: return 1.1f;
+            case 80: return 1.05f;
+            default: return 1f;
+        }
+    }
+
+    private void onSanityStage(int stage, long now) {
+        nightmare = stage == 0;
+        switch (stage) {
+            case 80:
+                say("80%: ТИХИЙ ШЕПОТ И ЛЕГКОЕ МЕРЦАНИЕ");
+                audio.sting(0.12f);
+                break;
+            case 50:
+                say("50%: КРОВЬ КАПАЕТ С ПОТОЛКА. МОНСТРЫ СЛЫШАТ ЛУЧШЕ");
+                audio.sting(0.18f);
+                break;
+            case 30:
+                say("30%: ГЛАЗА В СТЕНАХ. МОНСТРЫ СТАНОВЯТСЯ ЗЛЫ");
+                audio.sting(0.28f);
+                break;
+            case 15:
+                say("15%: ГАЛЛЮЦИНАЦИИ РЯДОМ. НЕ ДОВЕРЯЙ ТЕНЯМ");
+                audio.sting(0.38f);
+                break;
+            case 5:
+                say("5%: КРИТИЧЕСКОЕ ПОМУТНЕНИЕ. БЕГИ ИЛИ СПРЯЧЬСЯ");
+                audio.sting(0.55f);
+                break;
+            case 0:
+                nextNightmareLureAt = now;
+                say("0%: ПОЛНАЯ ПОТЕРЯ РАССУДКА. СПРЯЧЬСЯ, ЧТОБЫ ВЕРНУТЬСЯ");
+                audio.sting(0.85f);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void updateSanity(float dt, long now) {
+        float distance = nearestMonsterDistance();
+        float delta;
+        if (hiding) {
+            delta = 6;
+        } else if (lamp && battery > 0 && distance > 200) {
+            delta = 1.4f;
+        } else {
+            float danger = clamp((220 - distance) / 220, 0, 1);
+            delta = -(0.2f + danger * 2.2f);
+            if (!lamp || battery <= 0) delta -= 0.35f;
+        }
+        if (nightmare && !hiding) delta -= 0.8f;
+        sanity = clamp(sanity + delta * dt, 0, 100);
+        int stage = getSanityStage();
+        int previousStage = sanityStage;
+        if (stage != previousStage) {
+            sanityStage = stage;
+            if (stage < previousStage) onSanityStage(stage, now);
+        }
+        if (nightmare && sanity >= 20) {
+            nightmare = false;
+            say("ТЫ ВЕРНУЛСЯ К СЕБЕ. РАССУДОК СТАБИЛИЗИРОВАЛСЯ");
+        }
+        if (sanity < 80 && now >= nextSanityWhisperAt) {
+            audio.monsterVoice((levelIndex + stage) % 11);
+            nextSanityWhisperAt = now + Math.max(1800, 5000 - (int) (100 - sanity) * 35);
+        }
+        if (nightmare && now >= nextNightmareLureAt) {
+            if (monsters != null) {
+                for (Monster item : monsters) item.lure(px, py);
+            } else if (monster != null) {
+                monster.lure(px, py);
+            }
+            nextNightmareLureAt = now + 2400;
+        }
+    }
+
     private void updatePlay(float dt, long now) {
+        updateSanity(dt, now);
         if (hiding && now > hideEnd) {
             hiding = false;
             say("ТЫ ВЫЛЕЗ ИЗ УКРЫТИЯ");
@@ -675,6 +837,22 @@ public class GameView extends View {
 
     private void interact() {
         long now = SystemClock.uptimeMillis();
+        if (sanityPickups != null) {
+            for (float[] pickup : sanityPickups) {
+                if (pickup[2] < 0.5 && dist(px, py, pickup[0], pickup[1]) < 28) {
+                    if (sanity >= 100) {
+                        say("РАССУДОК УЖЕ ПОЛНЫЙ");
+                        return;
+                    }
+                    pickup[2] = 1;
+                    sanity = clamp(sanity + 30, 0, 100);
+                    sanityStage = getSanityStage();
+                    say("ТАБЛЕТКА РАССУДКА: +30%. ТЫ СНОВА СОБРАЛСЯ");
+                    audio.sting(0.2f);
+                    return;
+                }
+            }
+        }
         if (!hasItem && dist(px, py, level.itemPos[0], level.itemPos[1]) < 30) {
             hasItem = true;
             itemPickAt = now;
@@ -725,6 +903,13 @@ public class GameView extends View {
     }
 
     private String contextHint() {
+        if (sanityPickups != null) {
+            for (float[] pickup : sanityPickups) {
+                if (pickup[2] < 0.5 && dist(px, py, pickup[0], pickup[1]) < 28) {
+                    return sanity >= 100 ? "РАССУДОК ПОЛНЫЙ" : "ДЕЙСТВИЕ: ТАБЛЕТКА РАССУДКА +30%";
+                }
+            }
+        }
         if (!hasItem && dist(px, py, level.itemPos[0], level.itemPos[1]) < 30) {
             return "ДЕЙСТВИЕ: ВЗЯТЬ " + level.itemName;
         }
@@ -1611,6 +1796,7 @@ public class GameView extends View {
         drawFog(now);
         drawParticles(now);
         drawMeatPatches(now);
+        drawSanityPickups(now);
         drawMonsterBloodTrails(now);
         drawMonsters(now);
         drawBanana();
@@ -1622,6 +1808,7 @@ public class GameView extends View {
         drawBiomeHorrorFx(now);
         drawHorrorArtLayers(now);
         drawHorrorScare(now);
+        drawSanityEffects(now);
         drawFeedingAtmosphere(now);
         drawWallVisibilityOverlay(now);
         drawLightGlow(now);
@@ -4802,6 +4989,45 @@ public class GameView extends View {
             line(x - 3, y - 7, x + 3, y - 7, 0xff71301e);
             dot(x, y - 6, 0xff9c621f);
         }
+        int mood = getSanityStage();
+        if (mood <= 80) {
+            line(x - 7, y - 17, x - 3, y - 15, 0xff5a2a14);
+            line(x + 2, y - 15, x + 6, y - 17, 0xff5a2a14);
+        }
+        if (mood <= 50) {
+            line(x - 3, y - 6, x, y - 8, 0xff71301e);
+            line(x, y - 8, x + 3, y - 6, 0xff71301e);
+            dot(x + 8, y - 10 + (int) ((SystemClock.uptimeMillis() / 150) % 4), 0xff9fe8ff);
+        }
+        if (mood <= 30) {
+            line(x - 7, y - 13, x - 3, y - 11, 0xff211b17);
+            line(x + 2, y - 11, x + 6, y - 13, 0xff211b17);
+        }
+        if (mood <= 15) {
+            rect(x - 8, y - 15, 6, 6, 0xffffffff);
+            rect(x + 2, y - 15, 6, 6, 0xffffffff);
+            dot(x - 5 + look, y - 12, 0xff211b17);
+            dot(x + 4 + look, y - 12, 0xff211b17);
+            rect(x - 3, y - 8, 7, 5, 0xff71301e);
+            rect(x - 2, y - 7, 5, 2, 0xff211b17);
+        }
+        if (mood <= 5) {
+            rect(x - 9, y - 17, 18, 14, 0x66808078);
+            rect(x - 7, y - 14, 5, 5, 0xff111111);
+            rect(x + 2, y - 14, 5, 5, 0xff111111);
+            dot(x - 5, y - 12, 0xffff3b3b);
+            dot(x + 4, y - 12, 0xffff3b3b);
+            line(x - 5, y - 9, x - 6, y - 2, 0xff8c1f28);
+            line(x + 4, y - 9, x + 5, y - 2, 0xff8c1f28);
+        }
+        if (mood <= 0) {
+            rect(x - 10, y - 18, 20, 16, 0x66303030);
+            rect(x - 7, y - 14, 5, 5, 0xff000000);
+            rect(x + 2, y - 14, 5, 5, 0xff000000);
+            line(x - 4, y - 7, x + 4, y - 5, 0xff000000);
+            line(x - 11, y - 8, x - 15, y + 3, 0xff83501b);
+            line(x + 11, y - 8, x + 15, y + 3, 0xffbd7c20);
+        }
         line(x - 8, y - 18, x - 5, y + 5, 0xff4a4133);
         line(x + 8, y - 18, x + 5, y + 5, 0xff4a4133);
         rect(x - 6, y + 1, 12, 5, 0xff4a4133);
@@ -5046,11 +5272,96 @@ public class GameView extends View {
     // HUD, inventory, puzzle panels and state overlays
     // ------------------------------------------------------------------
 
+    private void drawSanityBrain(int x, int y, long now) {
+        String[] rows = {".aa.aa.", "aaaaaaa", "aaaaaaa", ".aaaaa.", "..a.a.."};
+        int total = 0;
+        for (String row : rows) for (int i = 0; i < row.length(); i++) if (row.charAt(i) != '.') total++;
+        int filled = (int) Math.round(total * clamp(sanity / 100, 0, 1));
+        int color = sanity > 50 ? 0xffd46a7a : sanity > 15 ? 0xffc43b3b : 0xffff3b3b;
+        int index = 0;
+        for (int row = 0; row < rows.length; row++) {
+            for (int col = 0; col < rows[row].length(); col++) {
+                if (rows[row].charAt(col) == '.') continue;
+                rect(x + col * 2, y + row * 2, 2, 2, index < filled ? color : 0xff252a28);
+                index++;
+            }
+        }
+        text(String.valueOf(Math.round(sanity)), x + 17, y + 9, 6, color);
+        if (nightmare && (now / 200) % 2 == 0) line(x - 1, y - 1, x + 15, y + 11, 0xffff3b3b);
+    }
+
+    private void drawHallucinations(long now) {
+        int stage = getSanityStage();
+        int count = stage == 0 ? 6 : stage == 5 ? 4 : 2;
+        for (int i = 0; i < count; i++) {
+            int hx = 55 + (i * 97 + levelIndex * 31 + (int) (now / 1100)) % 365;
+            int hy = 88 + (i * 43) % 92;
+            int alpha = 35 + i * 8;
+            fill((alpha << 24) | 0x101010);
+            g.drawCircle(hx, hy - 8, 13, p);
+            rect(hx - 5, hy - 20, 10, 24, (alpha << 24) | 0x101010);
+            dot(hx - 3, hy - 11, (alpha << 24) | 0xff3b3b);
+            dot(hx + 3, hy - 11, (alpha << 24) | 0xff3b3b);
+            line(hx - 5, hy + 3, hx - 12, hy + 14, (alpha << 24) | 0x101010);
+            line(hx + 5, hy + 3, hx + 12, hy + 14, (alpha << 24) | 0x101010);
+        }
+    }
+
+    private void drawSanityEffects(long now) {
+        int stage = getSanityStage();
+        if (stage == 100) return;
+        if (stage == 80) {
+            for (int i = 0; i < 12; i++) {
+                int x = 30 + (i * 41 + (int) (now / 120)) % 420;
+                int y = 70 + (i * 29) % 150;
+                dot(x, y, 0x33d8d0b8);
+            }
+            if ((now / 900) % 4 == 0) textShadow("ШШШ...", 190, 150, 7, 0x88a4a58a);
+        } else if (stage == 50) {
+            for (int i = 0; i < 6; i++) {
+                int x = 48 + i * 76;
+                int fall = (int) ((now / 100 + i * 13) % 48);
+                rect(x, 58, 1, 3, 0xff6f1620);
+                dot(x, 62 + fall, 0xffb52b35);
+            }
+        } else if (stage == 30) {
+            for (int i = 0; i < 6; i++) {
+                if ((now / 500 + i) % 4 == 0) continue;
+                int x = 45 + (i * 83 + levelIndex * 17) % 390;
+                int y = 75 + (i * 29) % 110;
+                fleshEye(x, y, 3, now, i + levelIndex);
+            }
+        } else if (stage == 15) {
+            drawHallucinations(now);
+            for (int i = 0; i < 4; i++) {
+                int x = 35 + (i * 101 + (int) (now / 90)) % 390;
+                rect(x, 82 + i * 27, 28, 1, 0x334ad2e0);
+            }
+        } else if (stage == 5) {
+            drawHallucinations(now);
+            int alpha = 20 + (int) (Math.sin(now / 100.0) * 10 + 10);
+            rect(18, 58, 462, 5, alpha << 24);
+            rect(18, 248, 462, 5, alpha << 24);
+            rect(18, 58, 5, 196, alpha << 24);
+            rect(475, 58, 5, 196, alpha << 24);
+            if ((now / 700) % 3 == 0) textShadow("НЕ ДОВЕРЯЙ ТЕНЯМ", 142, 158, 8, 0xffd46a6a);
+        } else {
+            rect(18, 58, 462, 196, 0x33000000);
+            for (int i = 0; i < 10; i++) {
+                int x = 38 + (i * 71 + levelIndex * 13) % 400;
+                int y = 72 + (i * 37) % 150;
+                fleshEye(x, y, 4, now, i + 40);
+            }
+            textShadow("0% — ТЫ УЖЕ НЕ ТОЙ", 132, 174, 9, 0xffff3b3b);
+        }
+    }
+
     private void drawHUD(long now) {
         rect(0, 0, 480, 20, 0xff090e0c);
         rect(0, 19, 480, 1, level.wallColor(3));
+        drawSanityBrain(196, 3, now);
         textShadow("WALLBANNON2", 7, 14, 9, 0xfff0edcf);
-        textShadow("УР. " + (levelIndex + 1) + " " + level.name, 132, 14, 8,
+        textShadow("УР. " + (levelIndex + 1), 132, 14, 8,
                 monster.alert ? 0xffff7869 : 0xffc0c7ad);
         text("БАТАРЕЯ", 374, 8, 6, 0xffe0ddc4);
         rect(374, 11, 88, 6, 0xff343c35);
@@ -5126,9 +5437,9 @@ public class GameView extends View {
     private void drawCodeHint() {
         Puzzle codePuzzle = findCodePuzzle();
         if (state != ST_PLAY || bag || paused || codePuzzle == null || !noteFound) return;
-        rect(192, 22, 176, 14, 0xe8080f0c);
-        rect(192, 22, 176, 1, level.accent);
-        textShadow("КОД: " + codePuzzle.codeText(), 200, 33, 8, 0xffffedc9);
+        rect(250, 22, 176, 14, 0xe8080f0c);
+        rect(250, 22, 176, 1, level.accent);
+        textShadow("КОД: " + codePuzzle.codeText(), 258, 33, 8, 0xffffedc9);
     }
 
     private void actionButton(int x, int y, int r, int b, String label, boolean active) {
@@ -17086,6 +17397,8 @@ public class GameView extends View {
         public int state; // 0 wander, 1 investigate, 2 chase, 3 search
         public float walkPhase;
         public boolean moving;
+        public float aggression = 1f;
+        public float senseMultiplier = 1f;
         public int facing = -1;
         public long attackStartedAt;
         public long attackUntil;
@@ -17403,9 +17716,9 @@ public class GameView extends View {
             }
 
             float d = playerDistance;
-            boolean canSee = (lit && d < visionLit) || d < visionDark;
-            boolean canHear = (noise > 0.42f && d < hearRange)
-                    || (noise > 0.15f && d < hearRange * 0.45f);
+            boolean canSee = (lit && d < visionLit * senseMultiplier) || d < visionDark * senseMultiplier;
+            boolean canHear = (noise > 0.42f && d < hearRange * senseMultiplier)
+                    || (noise > 0.15f && d < hearRange * 0.45f * senseMultiplier);
 
             if (canSee || canHear) {
                 lastKnownX = px;
@@ -17461,6 +17774,7 @@ public class GameView extends View {
                     break;
             }
             alert = state != WANDER;
+            speed *= aggression;
             navigateTo(targetX, targetY, speed, dt, now);
             x = clamp(x, 25, 455);
             y = clamp(y, 67, 196);
