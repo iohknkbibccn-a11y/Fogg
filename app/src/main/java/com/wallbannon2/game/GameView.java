@@ -79,6 +79,7 @@ public class GameView extends View {
     private boolean usePixelMonsterModels = true;
     private boolean useHorrorMonsterModels = true;
     private boolean useFleshMonsterModels = true;
+    private boolean useScaryMonsterModels = true;
     private boolean useDetailedPlayerModel = true;
     private boolean usePixelPlayerModel = true;
     private boolean usePixelItemModels = true;
@@ -3659,21 +3660,36 @@ public class GameView extends View {
         }
     }
 
+    private boolean isScaryMonster() {
+        return useScaryMonsterModels
+                && (monster.getKind() == 0 || levelIndex >= 9 || sanityStage <= 30);
+    }
+
     private void drawFeedingOverlay(long now) {
         if (monster == null || !monster.isFeeding(now)) return;
         int x = Math.round(monster.x);
         int y = Math.round(monster.y);
+        int offset = isScaryMonster() ? -23 : 0;
         int chew = (int) (Math.sin((now - monster.feedStartedAt) / 65.0) * 2);
-        rect(x - 6, y - 15 + chew, 13, 5, 0xff240b0d);
-        rect(x - 4, y - 14 + chew, 9, 3, 0xffa43b3b);
-        dot(x - 2, y - 13 + chew, 0xffe07a6a);
+        rect(x - 6, y - 15 + offset + chew, 13, 5, 0xff240b0d);
+        rect(x - 4, y - 14 + offset + chew, 9, 3, 0xffa43b3b);
+        dot(x - 2, y - 13 + offset + chew, 0xffe07a6a);
         for (int i = 0; i < 4; i++) {
-            dot(x - 8 + i * 4, y - 8 + (int) ((now / 100 + i) % 5), 0xff8c2528);
+            dot(x - 8 + i * 4, y - 8 + offset + (int) ((now / 100 + i) % 5), 0xff8c2528);
         }
     }
 
     private void drawMonster(long now) {
         if (monster == null) return;
+        if (isScaryMonster()) {
+            ScaryMonsterArt.draw(g, p, Math.round(monster.x), Math.round(monster.y), now,
+                    monster.getKind(), monster.walkPhase, monster.moving, monster.alert,
+                    monster.getAttackProgress(now));
+            drawMonsterAttackFx(now);
+            drawMonsterPixelEffects(now);
+            drawFeedingOverlay(now);
+            return;
+        }
         if (useFleshMonsterModels) {
             drawFleshMonster(now);
             drawMonsterAttackFx(now);
